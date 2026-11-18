@@ -23,5 +23,9 @@ class Settings(BaseSettings):
     recall_top_k: int = 50        # dense/BM25 各召回 Top-50
     rerank_top_k: int = 10        # 精排出 Top-10
     rerank_min_score: float = 0.3 # 重排最高分低于此 → 检索证据低,拒答
+    # ch05 图编排
+    max_agent_steps: int = 6              # ReAct 环最大步数(封顶,超则兜底)
+    # token 花销不在环里卡:那是成本控制,归 ch09 跟 Langfuse 的账一起看
+    checkpointer_db_path: str = "data/ch05_checkpoints.sqlite"  # LangGraph checkpointer(data/*.sqlite* 已 gitignore)
 
 settings = Settings()
