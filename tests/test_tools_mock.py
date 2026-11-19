@@ -29,6 +29,14 @@ async def test_query_logistics_schema_takes_tracking_no_not_order_id():
     assert "tracking_no" in props
     assert "order_id" not in props                       # 不再接受 order_id,逼出串行依赖
 
+async def test_query_order_1001_shipped_for_demo():
+    # Ruling 18:验收演示「订单1001的物流到哪了」要求 1001 已发货,才能顺序走 query_logistics
+    r = await query_order.ainvoke({"order_id": "1001"})
+    assert r["status"] == "已发货"
+    assert isinstance(r["tracking_no"], str) and r["tracking_no"].startswith("SF")
+    r2 = await query_order.ainvoke({"order_id": "1001"})
+    assert r == r2                                       # 仍确定性可复现
+
 async def test_query_logistics_by_tracking_no_deterministic_and_shaped():
     lg1 = await query_logistics.ainvoke({"tracking_no": "SF1234567890"})
     lg2 = await query_logistics.ainvoke({"tracking_no": "SF1234567890"})

@@ -23,7 +23,7 @@ async def query_order(order_id: str) -> dict:
     rng = random.Random(f"order:{order_id}")
     return {
         "order_id": order_id,
-        "status": rng.choice(["待付款", "已付款", "已发货", "已签收"]),
+        "status": rng.choice(["待付款", "已发货", "已付款", "已签收"]),
         "amount": rng.randint(50, 2000),
         "created_at": f"2026-07-{rng.randint(1, 12):02d} 10:00",
         "product": rng.choice(["智能猫砂盆", "猫粮 5kg", "猫爬架", "自动饮水机"]),
