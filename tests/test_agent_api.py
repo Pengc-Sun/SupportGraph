@@ -11,7 +11,7 @@ def _fake_result():
     return AgentResult(
         conversation_id=12,
         answer="订单 1001 正在运输中。",
-        tool_calls=[{"name": "query_logistics", "args": {"order_id": "1001"}, "id": "c1"}],
+        tool_calls=[{"name": "query_logistics", "args": {"tracking_no": "SF1234567890"}, "id": "c1"}],
         tool_runs=[ToolRun("c1", "query_logistics", True, tm)],
         citations=[{"n": 1, "id": 5, "section_path": "运费政策", "question": "运费",
                     "answer": "满99包邮", "content_type": "faq"}],

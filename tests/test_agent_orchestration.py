@@ -40,7 +40,7 @@ async def test_no_tool_calls_returns_direct_answer(db_session_factory, db_clean)
 
 async def test_tool_call_flow_executes_and_converges(db_session_factory, db_clean):
     first = AIMessage(content="", tool_calls=[
-        {"name": "query_logistics", "args": {"order_id": "1001"}, "id": "c1"}])
+        {"name": "query_logistics", "args": {"tracking_no": "SF1234567890"}, "id": "c1"}])
     model = FakeModel([first, AIMessage(content="您的订单 1001 正在运输中。")])
     res = await agent.run_agent_turn("u1", "订单 1001 到哪了", None, model=model)
     assert res.answer == "您的订单 1001 正在运输中。"
@@ -54,7 +54,7 @@ async def test_tool_call_flow_executes_and_converges(db_session_factory, db_clea
 async def test_continue_conversation_replays_only_final_answers(db_session_factory, db_clean):
     m1 = FakeModel([
         AIMessage(content="我帮您查一下:", tool_calls=[
-            {"name": "query_logistics", "args": {"order_id": "1001"}, "id": "c1"}]),
+            {"name": "query_logistics", "args": {"tracking_no": "SF1234567890"}, "id": "c1"}]),
         AIMessage(content="订单 1001 已揽件。")])
     cid = (await agent.run_agent_turn("u1", "订单1001到哪了", None, model=m1)).conversation_id
     m2 = FakeModel([AIMessage(content="还有什么可以帮您?")])

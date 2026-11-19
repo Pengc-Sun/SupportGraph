@@ -9,7 +9,7 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 async def test_stream_with_tools_emits_tool_delta_done(db_session_factory, db_clean):
     first = AIMessage(content="", tool_calls=[
-        {"name": "query_logistics", "args": {"order_id": "1001"}, "id": "c1"}])
+        {"name": "query_logistics", "args": {"tracking_no": "SF1234567890"}, "id": "c1"}])
     model = FakeModel([first], stream_tokens=["您的订单", " 1001 ", "正在运输中。"])
     events = [e async for e in agent.stream_agent_turn("u1", "订单 1001 到哪了", None, model=model)]
     types = [e["type"] for e in events]

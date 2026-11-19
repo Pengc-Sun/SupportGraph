@@ -34,7 +34,7 @@ def parse_sse(body: str) -> list[tuple[str | None, str]]:
 
 async def test_chat_tool_path_streams_tool_delta_done(db_session_factory, db_clean):
     first = AIMessage(content="", tool_calls=[
-        {"name": "query_logistics", "args": {"order_id": "1001"}, "id": "c1"}])
+        {"name": "query_logistics", "args": {"tracking_no": "SF1234567890"}, "id": "c1"}])
     model = FakeModel([first], stream_tokens=["您的订单 ", "1001 正在运输中。"])
     async with make_client(model) as client:
         resp = await client.post(
