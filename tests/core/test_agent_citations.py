@@ -172,22 +172,21 @@ async def test_nonstream_no_faq_defaults_empty_citations(fake_repo, monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_chat_sse_forwards_citations_event(fake_repo, monkeypatch):
+async def test_chat_sse_forwards_citations_event(monkeypatch):
     """/api/chat SSE:citations 事件在 delta 之前转发为 {"event":"citations","items":...}。"""
     from httpx import ASGITransport, AsyncClient
 
-    from app.api import chat as chat_api
+    from app.graph import runtime
     from app.main import app
 
-    _patch_tool(monkeypatch, _SUFFICIENT)
-    model = FakeModel([AIMessage(content="", tool_calls=[_faq_tool_call()])],
-                      stream_tokens=["满99元包邮[1]。"])
-    app.dependency_overrides[chat_api.get_model] = lambda: model
-    try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            resp = await client.post("/api/chat", json={"user_id": "u1", "message": _ORIGINAL})
-    finally:
-        app.dependency_overrides.clear()
+    async def fake_stream(user_id, message, conversation_id):
+        yield {"type": "citations", "items": _CITATIONS}
+        yield {"type": "delta", "text": "满99元包邮[1]。"}
+        yield {"type": "done", "conversation_id": 3}
+
+    monkeypatch.setattr(runtime, "stream_turn", fake_stream)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.post("/api/chat", json={"user_id": "u1", "message": _ORIGINAL})
     assert resp.status_code == 200
     payloads = [json.loads(ln[len("data: "):]) for ln in resp.text.splitlines()
                 if ln.startswith("data: ") and ln != "data: [DONE]"]

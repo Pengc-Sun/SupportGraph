@@ -1,24 +1,20 @@
+"""/api/chat 走图 astream(Task 13):monkeypatch runtime.stream_turn,断言 SSE 帧契约。
+帧形状与旧编排保持一致:{"delta":...} / {"event":"tool"|"citations"|"done"} + [DONE],
+新增 {"event":"actions","items":[...]};错误走 event: error 帧且不吐 [DONE]。"""
 import json
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from langchain_core.messages import AIMessage
+from sqlalchemy.exc import SQLAlchemyError
 
-from app.api import chat as chat_api
-from app.db import repository as repo
+from app.graph import runtime
 from app.main import app
-from tests.test_agent_orchestration import FakeModel
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
 
-@pytest.fixture(autouse=True)
-def _clear_overrides():
-    yield
-    app.dependency_overrides.clear()
-
-def make_client(model: FakeModel) -> AsyncClient:
-    app.dependency_overrides[chat_api.get_model] = lambda: model
+@pytest.fixture()
+def client():
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+
 
 def parse_sse(body: str) -> list[tuple[str | None, str]]:
     """解析为 (event 名或 None, data 载荷) 对;event 行附着到其后的 data 帧。"""
@@ -32,44 +28,70 @@ def parse_sse(body: str) -> list[tuple[str | None, str]]:
             event = None
     return frames
 
-async def test_chat_tool_path_streams_tool_delta_done(db_session_factory, db_clean):
-    first = AIMessage(content="", tool_calls=[
-        {"name": "query_logistics", "args": {"tracking_no": "SF1234567890"}, "id": "c1"}])
-    model = FakeModel([first], stream_tokens=["您的订单 ", "1001 正在运输中。"])
-    async with make_client(model) as client:
+
+def _fake_stream(events=None, error=None, record=None):
+    """构造 runtime.stream_turn 替身:按序吐事件或抛异常;可捕获入参。"""
+    async def gen(user_id, message, conversation_id):
+        if record is not None:
+            record.append((user_id, message, conversation_id))
+        if error is not None:
+            raise error
+        for ev in events or []:
+            yield ev
+    return gen
+
+
+async def test_chat_stream_includes_actions(client, monkeypatch):
+    async def fake_stream(user_id, message, conversation_id):
+        yield {"type": "delta", "text": "抱歉"}
+        yield {"type": "actions", "items": [{"type": "transfer_human"},
+                                            {"type": "create_ticket", "draft": {}}]}
+        yield {"type": "done", "conversation_id": 5}
+
+    monkeypatch.setattr(runtime, "stream_turn", fake_stream)
+    r = await client.post("/api/chat", json={"user_id": "u1", "message": "我要投诉"})
+    body = r.text
+    assert '"event": "actions"' in body
+    assert '"delta": "\\u62b1\\u6b49"' in body or "抱歉" in body
+    assert "[DONE]" in body
+    payloads = [json.loads(p) for _, p in parse_sse(body) if p != "[DONE]"]
+    actions = next(p for p in payloads if p.get("event") == "actions")
+    assert actions["items"] == [{"type": "transfer_human"},
+                                {"type": "create_ticket", "draft": {}}]
+    assert payloads[-1] == {"event": "done", "conversation_id": 5}
+
+
+async def test_chat_tool_path_streams_tool_delta_done(client, monkeypatch):
+    record = []
+    events = [
+        {"type": "tool", "name": "query_logistics"},
+        {"type": "delta", "text": "您的订单 "},
+        {"type": "delta", "text": "1001 正在运输中。"},
+        {"type": "done", "conversation_id": 7},
+    ]
+    monkeypatch.setattr(runtime, "stream_turn",
+                        _fake_stream(events=events, record=record))
+    async with client:
         resp = await client.post(
-            "/api/chat", json={"user_id": "u1", "message": "订单 1001 到哪了"})
+            "/api/chat",
+            json={"user_id": "u1", "message": "订单 1001 到哪了", "conversation_id": 7})
     assert resp.status_code == 200
     assert resp.headers["content-type"].startswith("text/event-stream")
+    # 请求字段原样传给 runtime.stream_turn
+    assert record == [("u1", "订单 1001 到哪了", 7)]
     frames = parse_sse(resp.text)
     payloads = [json.loads(p) for _, p in frames if p != "[DONE]"]
     assert {"event": "tool", "name": "query_logistics"} in payloads
     assert "".join(p["delta"] for p in payloads if "delta" in p) == "您的订单 1001 正在运输中。"
     done = payloads[-1]
-    assert done["event"] == "done"
-    assert isinstance(done["conversation_id"], int)
+    assert done == {"event": "done", "conversation_id": 7}
     assert frames[-1] == (None, "[DONE]")
 
-async def test_chat_no_tool_path_delta_and_persistence(db_session_factory, db_clean):
-    model = FakeModel([AIMessage(content="你好,喵~ 有什么可以帮您?")])
-    async with make_client(model) as client:
-        resp = await client.post("/api/chat", json={"user_id": "u1", "message": "你好"})
-    assert resp.status_code == 200
-    frames = parse_sse(resp.text)
-    payloads = [json.loads(p) for _, p in frames if p != "[DONE]"]
-    assert not any(p.get("event") == "tool" for p in payloads)
-    assert "".join(p["delta"] for p in payloads if "delta" in p) == "你好,喵~ 有什么可以帮您?"
-    done = payloads[-1]
-    assert done["event"] == "done"
-    assert frames[-1] == (None, "[DONE]")
-    msgs = await repo.list_messages(done["conversation_id"])
-    assert [m.role for m in msgs] == ["user", "assistant"]
-    assert msgs[0].content == "你好"
-    assert msgs[1].content == "你好,喵~ 有什么可以帮您?"
 
-async def test_chat_unknown_conversation_error_frame_no_done(db_session_factory, db_clean):
-    model = FakeModel([AIMessage(content="unused")])
-    async with make_client(model) as client:
+async def test_chat_unknown_conversation_error_frame_no_done(client, monkeypatch):
+    monkeypatch.setattr(runtime, "stream_turn",
+                        _fake_stream(error=runtime.ConversationNotFound(999999)))
+    async with client:
         resp = await client.post(
             "/api/chat",
             json={"user_id": "u1", "message": "hi", "conversation_id": 999999})
@@ -80,8 +102,32 @@ async def test_chat_unknown_conversation_error_frame_no_done(db_session_factory,
     assert json.loads(frames[0][1]) == {"message": "会话不存在"}
     assert all(p != "[DONE]" for _, p in frames)
 
-async def test_chat_validates_empty_message(db_session_factory, db_clean):
-    model = FakeModel([AIMessage(content="unused")])
-    async with make_client(model) as client:
+
+async def test_chat_db_error_frame_no_done(client, monkeypatch):
+    monkeypatch.setattr(runtime, "stream_turn",
+                        _fake_stream(error=SQLAlchemyError("db down")))
+    async with client:
+        resp = await client.post("/api/chat", json={"user_id": "u1", "message": "hi"})
+    assert resp.status_code == 200
+    frames = parse_sse(resp.text)
+    assert frames[0][0] == "error"
+    assert json.loads(frames[0][1]) == {"message": "数据库暂时不可用,请稍后重试"}
+    assert all(p != "[DONE]" for _, p in frames)
+
+
+async def test_chat_upstream_error_frame_no_done(client, monkeypatch):
+    monkeypatch.setattr(runtime, "stream_turn",
+                        _fake_stream(error=RuntimeError("upstream 502")))
+    async with client:
+        resp = await client.post("/api/chat", json={"user_id": "u1", "message": "hi"})
+    assert resp.status_code == 200
+    frames = parse_sse(resp.text)
+    assert frames[0][0] == "error"
+    assert json.loads(frames[0][1]) == {"message": "上游模型暂时不可用,请稍后重试"}
+    assert all(p != "[DONE]" for _, p in frames)
+
+
+async def test_chat_validates_empty_message(client):
+    async with client:
         resp = await client.post("/api/chat", json={"user_id": "u1", "message": ""})
     assert resp.status_code == 422
