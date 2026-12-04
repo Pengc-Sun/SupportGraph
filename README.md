@@ -1,6 +1,6 @@
 # 知行客服 — 电商智能客服系统
 
-一个按十天课程逐章演进的电商客服项目:从纯对话,到工具链,到知识库语义检索,再到混合检索 + 重排 + 可量化的 RAG 评估闭环。FastAPI + LangChain,模型上游直连(聊天走 DeepSeek 官方,嵌入/重排走硅基流动),前端零依赖原生 HTML/CSS/JS。
+一个按十天课程逐章演进的电商客服项目:从纯对话,到工具链,到知识库语义检索,再到混合检索 + 重排 + 可量化的 RAG 评估闭环,直至 LangGraph Workflow + Agent 混合架构。FastAPI + LangChain + LangGraph,模型上游直连(聊天走 DeepSeek 官方,嵌入/重排走硅基流动),前端零依赖原生 HTML/CSS/JS。
 
 > 仓库名 `SupportGraph`,产品名 **知行客服**。聊天助手昵称「知行」。
 
@@ -12,14 +12,15 @@
 | Ch02 | 工具链 | Agent 编排(query_order / query_product / query_logistics / query_faq / create_ticket)、MySQL 持久化、工具徽章 |
 | Ch03 | 知识库 | Markdown 切块(标题/递归/句末重叠/表格按行)、双写 MySQL + Milvus、对话挖知识、语义检索、录入后台 |
 | Ch04 | 混合检索 + 评估 | Milvus Standalone dense + BM25 双向量、四策略检索(向量/BM25/混合 RRF/混合+重排)、query 理解改写、生成前自评闸、编号引用、300 题五桶评估、编造个案台账、裁判校准 |
+| Ch05 | Workflow + Agent 混合架构 | LangGraph 十节点混合图(七类意图 → 四出口分流)、知识路生成前证据闸(forced_rag 强制检索)、业务路 ReAct 多步工具链(步数封顶)、投诉路转人工/建工单两可选项、SQLite checkpointer 跨轮记忆、/api/chat 与 /api/agent 全量走图(ch02 旧两次调用编排已退役)|
 
 ## 技术栈
 
-- **后端**:FastAPI、LangChain、SQLAlchemy(async)+ asyncmy、pymilvus
+- **后端**:FastAPI、LangChain、LangGraph 1.2(混合图 + AsyncSqliteSaver checkpointer)、SQLAlchemy(async)+ asyncmy、pymilvus
 - **存储**:MySQL 8(业务/知识库/会话)、Milvus Standalone 2.5.4(向量 + BM25)
 - **上游**:DeepSeek(聊天/生成/裁判,OpenAI 兼容)、硅基流动 `BAAI/bge-m3`(嵌入)、`BAAI/bge-reranker-v2-m3`(重排)
 - **前端**:原生 HTML/CSS/JS,零依赖 markdown 渲染、纯 CSS/SVG 图表、SSE 流式
-- **工程**:uv 管理依赖、pytest(282 单测)、docker compose、Makefile 作业白名单
+- **工程**:uv 管理依赖、pytest(313 单测)、docker compose、Makefile 作业白名单
 
 ## 快速开始
 
@@ -57,9 +58,10 @@ make eval                                                     # 提取标注样�
 ### Ch02 工具链
 
 ```bash
-make eval-agent           # 标注样例:期望工具 vs 实际选中工具
-./scripts/demo_agent.sh   # 三条验收标准演示(/api/agent 非流式 JSON)
+./scripts/demo_agent.sh   # 三条验收标准演示(/api/agent 非流式 JSON,ch05 起已走图)
 ```
+
+> ch02 旧两次调用编排已于 ch05 退役;标注样例评估改为 ch05 路由语义,见上方 Ch05 的 `make eval-agent`。
 
 聊天页问「订单 1001 的物流到哪了」,可见工具徽章 + 流式回答。
 
@@ -75,6 +77,22 @@ make eval-retrieval # 语义召回标注样例(需 key + 建库)
 make eval-mining    # 挖知识标注样例
 ```
 
+### Ch05 Workflow + Agent 混合架构(LangGraph)
+
+```bash
+make eval-ch05     # 五验收端到端评估(直连图 runtime,需 MySQL;知识路验收1 在 EMBED/RERANK key 缺时标 pending 不计失败)
+make eval-agent    # ch05 路由语义标注样例(knowledge 强制检索 / business 工具链 / 投诉出可选项 / 闲聊零工具;knowledge 样例同受 key 门控)
+./scripts/demo_agent.sh   # /api/agent 非流式演示(已走图)
+```
+
+- **日志看 forced_rag 证据闸**:`make dev` 后问「退货政策是什么」,日志出现
+  `ch05 turn conv=… intent=退款退货 route=knowledge trace={'forced_rag': True, 'evidence_top': 0.xxx, …}`;
+  证据强 → citations 帧 + 编号引用,证据弱 → `confidence=weak` 走兜底话术并落低置信池。
+- **前端投诉两按钮流程**:聊天页发「我要投诉,你们太差了」→ 固定安抚话术 + SSE `actions` 帧渲染
+  「转人工」「建工单」两按钮 → 点「建工单」弹出草稿表单(可改描述/类型)提交 `/api/actions/create-ticket` 真正落库。
+- **复杂问 ReAct 多步**:问「我手机尾号1001那个订单发货没?到哪了?」→ Agent 第1步 `query_order(1001)`
+  第2步 `query_logistics(tracking_no=SF…,取自上一步返回)` 第3步收敛作答(`steps=3`,步数封顶 `max_agent_steps=6`)。
+
 ### Ch04 混合检索 + RAG 评估(需 EMBED_API_KEY + RERANK_API_KEY)
 
 ```bash
@@ -89,7 +107,7 @@ make judge-check    # 裁判校准:台账已处置个案原样重放,量与人�
 ## 测试
 
 ```bash
-make test    # uv run pytest,282 passed(需 Docker MySQL 运行中)
+make test    # uv run pytest,313 passed(需 Docker MySQL 运行中)
 ```
 
 DB 测试连 `mewhelp_test` 库;Milvus 测试用 Standalone 唯一临时集合 + teardown;嵌入/重排/LLM 全 mock,真实链路留冒烟与评估。确定性代码走 TDD,纯 Prompt/数据任务走标注样例验证,前端走浏览器实测。
@@ -99,7 +117,8 @@ DB 测试连 `mewhelp_test` 库;Milvus 测试用 Standalone 唯一临时集合 +
 ```
 app/
   api/        chat / agent / extract / kb / jobs / admin / rageval 路由
-  core/       llm 工厂 / prompts / retrieval / rerank / query_understanding / selfcheck / jobs / chunking
+  core/       llm 工厂 / prompts / retrieval / rerank / query_understanding / selfcheck / intent / jobs / chunking
+  graph/      ch05 混合图:state / nodes(十节点)/ routing / build / runtime(checkpointer 生命周期)
   db/         models / repository / base(async engine)
   kb/         milvus_client / dualwrite / dedup / documents / sources / mining
   static/     index / admin / kb / rageval 页 + acceptance.css/js + admin.js
@@ -107,8 +126,8 @@ app/
 data/kb/      知识库 Markdown(含易混型号族规格手册)
 sql/          ch02/ch03/ch04 权威 DDL + 种子
 scripts/      建库/向量化/挖知识/各章评估/冒烟/演示
-tests/        282 单测 + 评估集 data/eval_ch04.jsonl(300 题)
-dev-notes/    逐章开发留痕(ch01–ch04)
+tests/        313 单测 + 评估集 data/eval_ch04.jsonl(300 题)
+dev-notes/    逐章开发留痕(ch01–ch05)
 ```
 
 ## 配置说明
@@ -124,4 +143,4 @@ dev-notes/    逐章开发留痕(ch01–ch04)
 
 ## 开发留痕
 
-逐章设计决策、Ruling、验收进展见 [`dev-notes/`](dev-notes/)(ch01–ch04)。ch03/ch04 的真实上游建库与评估验收待嵌入/重排 key 配齐后跑通。
+逐章设计决策、Ruling、验收进展见 [`dev-notes/`](dev-notes/)(ch01–ch05)。ch03/ch04 的真实上游建库与评估验收待嵌入/重排 key 配齐后跑通。

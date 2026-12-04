@@ -88,6 +88,28 @@ async def test_chat_tool_path_streams_tool_delta_done(client, monkeypatch):
     assert frames[-1] == (None, "[DONE]")
 
 
+async def test_chat_sse_forwards_citations_before_delta(client, monkeypatch):
+    """citations 帧在 delta 之前转发为 {"event":"citations","items":...}。
+    (自 ch04 tests/core/test_agent_citations.py 迁移:ch05 图侧 SSE 契约,原编排已退役。)"""
+    citations = [{"n": 1, "id": 5, "section_path": "运费政策", "question": "运费",
+                  "answer": "满99包邮", "content_type": "faq"}]
+
+    async def fake_stream(user_id, message, conversation_id):
+        yield {"type": "citations", "items": citations}
+        yield {"type": "delta", "text": "满99元包邮[1]。"}
+        yield {"type": "done", "conversation_id": 3}
+
+    monkeypatch.setattr(runtime, "stream_turn", fake_stream)
+    async with client:
+        resp = await client.post("/api/chat", json={"user_id": "u1", "message": "邮费咋算?"})
+    assert resp.status_code == 200
+    payloads = [json.loads(p) for _, p in parse_sse(resp.text) if p != "[DONE]"]
+    assert {"event": "citations", "items": citations} in payloads
+    cit_idx = next(i for i, p in enumerate(payloads) if p.get("event") == "citations")
+    delta_idx = next(i for i, p in enumerate(payloads) if "delta" in p)
+    assert cit_idx < delta_idx
+
+
 async def test_chat_unknown_conversation_error_frame_no_done(client, monkeypatch):
     monkeypatch.setattr(runtime, "stream_turn",
                         _fake_stream(error=runtime.ConversationNotFound(999999)))

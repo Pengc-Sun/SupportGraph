@@ -12,8 +12,8 @@ eval:
 seed:
 	docker compose exec -T mysql mysql -uroot -proot mewhelp < sql/ch02-seed.sql
 
-eval-agent:
-	uv run python scripts/eval_agent.py
+eval-agent:  ## ch05 路由语义标注样例评估(直连图 runtime,需 MySQL)
+	PYTHONPATH=. uv run python scripts/eval_agent.py
 
 kb-build:
 	PYTHONPATH=. uv run python scripts/build_kb.py

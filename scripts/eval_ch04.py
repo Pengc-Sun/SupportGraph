@@ -243,7 +243,7 @@ async def _judge(prompt, schema, payload, label):
 def _text(msg):
     if isinstance(msg.content, str):
         return msg.content
-    # content 为分块 list 时拼接文本片段(同 app/core/agent.py)
+    # content 为分块 list 时拼接文本片段
     return "".join(p.get("text", "") for p in msg.content if isinstance(p, dict))
 
 
