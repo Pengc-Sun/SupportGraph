@@ -1,4 +1,4 @@
-.PHONY: dev test eval eval-agent seed kb-build kb-vectorize kb-mine eval-retrieval seed-conv eval-mining kb-preview kb-reset milvus-up milvus-down smoke-rag eval-rag eval-check judge-check
+.PHONY: dev test eval eval-agent seed kb-build kb-vectorize kb-mine eval-retrieval seed-conv eval-mining kb-preview kb-reset milvus-up milvus-down smoke-rag eval-rag eval-check judge-check eval-ch05
 
 dev:
 	./scripts/dev.sh
@@ -61,3 +61,6 @@ eval-check:
 
 judge-check:
 	PYTHONPATH=. uv run python scripts/judge_check.py
+
+eval-ch05:  ## ch05 五验收端到端评估(直连图 runtime,需 MySQL)
+	PYTHONPATH=. uv run python -m scripts.eval_ch05
