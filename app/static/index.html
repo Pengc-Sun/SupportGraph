@@ -106,6 +106,48 @@
   .fb-btn.dim { opacity: .35; }
   .fb-btn:disabled { cursor: default; }
   .fb-done { font-size: 12px; color: var(--sub); }
+  /* actions 两按钮(转人工 / 建工单) */
+  .action-bar { display: flex; gap: 8px; margin-top: 10px; }
+  .action-btn {
+    border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+    border-radius: 8px; padding: 4px 14px; font-size: 13px; cursor: pointer;
+    box-shadow: 2px 2px 0 rgba(31, 35, 41, .15);
+  }
+  .action-btn:hover:not(:disabled) { border-color: var(--brand); color: var(--brand); }
+  .action-btn:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: none; }
+  .action-btn:disabled { opacity: .4; cursor: default; box-shadow: none; }
+  /* 工单创建表单弹窗 */
+  #ticket-mask {
+    position: fixed; inset: 0; z-index: 60; display: none;
+    background: rgba(31, 35, 41, .45); align-items: center; justify-content: center;
+  }
+  #ticket-mask.open { display: flex; }
+  #ticket-modal {
+    width: min(420px, calc(100vw - 40px)); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 12px; padding: 20px;
+    box-shadow: 4px 4px 0 rgba(31, 35, 41, .15);
+  }
+  #ticket-modal h2 { font-size: 15px; margin-bottom: 14px; }
+  #ticket-modal label { display: block; font-size: 13px; color: var(--sub); margin: 10px 0 4px; }
+  #ticket-modal label .req { color: #d4380d; }
+  #ticket-modal select, #ticket-modal textarea {
+    width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+    font-size: 14px; font-family: inherit; outline: none; background: var(--panel); color: var(--ink);
+  }
+  #ticket-modal select:focus, #ticket-modal textarea:focus { border-color: var(--brand); }
+  #ticket-modal textarea { resize: vertical; min-height: 80px; }
+  #ticket-modal .invalid { border-color: #d4380d !important; }
+  #ticket-modal .modal-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  #ticket-modal .modal-err { display: none; color: #d4380d; font-size: 12px; margin-top: 8px; }
+  #ticket-submit {
+    background: var(--brand); color: #fff; border: none; border-radius: 8px;
+    padding: 6px 18px; font-size: 13px; cursor: pointer;
+  }
+  #ticket-submit:disabled { opacity: .5; cursor: not-allowed; }
+  #ticket-cancel {
+    background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 18px; font-size: 13px; cursor: pointer;
+  }
   footer {
     flex-shrink: 0; background: var(--panel); border-top: 1px solid var(--line); padding: 12px 20px;
   }
@@ -135,6 +177,25 @@
   <button id="new-chat">+ 新对话</button>
 </header>
 <div id="messages"></div>
+<div id="ticket-mask">
+  <div id="ticket-modal" role="dialog" aria-modal="true" aria-labelledby="ticket-title">
+    <h2 id="ticket-title">创建工单</h2>
+    <label for="ticket-type">反馈类别 <span class="req">*</span></label>
+    <select id="ticket-type">
+      <option value="" selected disabled>请选择</option>
+      <option value="售后">售后</option>
+      <option value="投诉">投诉</option>
+      <option value="咨询">咨询</option>
+    </select>
+    <label for="ticket-desc">反馈描述 <span class="req">*</span></label>
+    <textarea id="ticket-desc" placeholder="请描述您遇到的问题"></textarea>
+    <div class="modal-err" id="ticket-err">请填写反馈类别与反馈描述</div>
+    <div class="modal-btns">
+      <button type="button" id="ticket-cancel">取消</button>
+      <button type="button" id="ticket-submit">提交</button>
+    </div>
+  </div>
+</div>
 <footer>
   <div class="input-row">
     <textarea id="input" placeholder="例如:订单 1001 的物流到哪了?" rows="1"></textarea>
@@ -280,6 +341,106 @@ function addFeedbackBar(bubble) {
   bubble.appendChild(bar); scrollBottom();
 }
 
+// ---------- 纯文本 bot 气泡(转人工提示等系统行) ----------
+function addBotText(text) {
+  const slot = addBotMsg();
+  slot.text.innerHTML = escapeHtml(text);
+  scrollBottom();
+}
+
+// ---------- actions 帧:转人工 / 建工单两独立按钮 ----------
+function renderActions(bubble, items) {
+  const bar = document.createElement("div");
+  bar.className = "action-bar";
+  for (const a of items) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "action-btn";
+    if (a.type === "transfer_human") {
+      btn.textContent = "转人工";
+      btn.addEventListener("click", () => {
+        btn.disabled = true;
+        // 纯前端模拟:显示已转接 + 问候(本章不接真人系统)
+        addBotText("已转接人工客服");
+        addBotText("您好,我是客服知行,请问有什么可以帮您的");
+      });
+    } else if (a.type === "create_ticket") {
+      btn.textContent = "建工单";
+      btn.addEventListener("click", () => openTicketModal(btn));
+    } else {
+      continue;
+    }
+    bar.appendChild(btn);
+  }
+  if (bar.childElementCount) bubble.appendChild(bar);
+  scrollBottom();
+}
+
+// ---------- 建工单表单弹窗:类别不预选必选 + 描述留空必填,提交才建单 ----------
+const ticketMask = document.getElementById("ticket-mask");
+const ticketTypeEl = document.getElementById("ticket-type");
+const ticketDescEl = document.getElementById("ticket-desc");
+const ticketErrEl = document.getElementById("ticket-err");
+const ticketSubmitEl = document.getElementById("ticket-submit");
+let ticketBtn = null; // 当前弹窗归属的「建工单」按钮(成功后置灰)
+
+function openTicketModal(btn) {
+  ticketBtn = btn;
+  ticketTypeEl.value = "";
+  ticketDescEl.value = "";
+  ticketTypeEl.classList.remove("invalid");
+  ticketDescEl.classList.remove("invalid");
+  ticketErrEl.textContent = "请填写反馈类别与反馈描述";
+  ticketErrEl.style.display = "none";
+  ticketMask.classList.add("open");
+  ticketTypeEl.focus();
+}
+function closeTicketModal() {
+  ticketMask.classList.remove("open");
+  ticketBtn = null;
+}
+async function submitTicket() {
+  const type = ticketTypeEl.value;
+  const desc = ticketDescEl.value.trim();
+  const typeBad = !type, descBad = !desc;
+  ticketTypeEl.classList.toggle("invalid", typeBad);
+  ticketDescEl.classList.toggle("invalid", descBad);
+  if (typeBad || descBad) { ticketErrEl.style.display = "block"; return; }
+  ticketErrEl.style.display = "none";
+  ticketSubmitEl.disabled = true;
+  try {
+    const resp = await fetch("/api/actions/create-ticket", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        conversation_id: getConversationId(),
+        description: desc,
+        ticket_type: type,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok && data.ticket_no) {
+      const btn = ticketBtn;
+      closeTicketModal();
+      if (btn) btn.disabled = true;
+      addBotText("工单已创建:" + data.ticket_no);
+    } else {
+      ticketErrEl.textContent = "工单创建失败,请稍后重试";
+      ticketErrEl.style.display = "block";
+    }
+  } catch (e) {
+    ticketErrEl.textContent = "工单创建失败,请稍后重试";
+    ticketErrEl.style.display = "block";
+  } finally {
+    ticketSubmitEl.disabled = false;
+  }
+}
+ticketSubmitEl.addEventListener("click", submitTicket);
+document.getElementById("ticket-cancel").addEventListener("click", closeTicketModal);
+ticketMask.addEventListener("click", e => { if (e.target === ticketMask) closeTicketModal(); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && ticketMask.classList.contains("open")) closeTicketModal();
+});
+
 // ---------- 引用来源浮层 ----------
 const citePop = document.createElement("div");
 citePop.id = "cite-pop";
@@ -317,7 +478,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") hideCitePop(
 let busy = false;
 async function streamChat(message) {
   const slot = addBotMsg();
-  let raw = "", gotDelta = false, failed = false, citations = [];
+  let raw = "", gotDelta = false, failed = false, citations = [], actions = [];
   slot.text._cites = citations;
   try {
     const resp = await fetch("/api/chat", {
@@ -358,6 +519,7 @@ async function streamChat(message) {
           if (gotDelta) { slot.text.innerHTML = renderMarkdown(raw, citations); }
           continue;
         }
+        if (frame.event === "actions") { actions = Array.isArray(frame.items) ? frame.items : []; continue; }
         if (frame.event === "done") { if (frame.conversation_id != null) setConversationId(frame.conversation_id); continue; }
         if (typeof frame.delta === "string") {
           raw += frame.delta; gotDelta = true;
@@ -369,6 +531,7 @@ async function streamChat(message) {
       slot.text.innerHTML = '<span class="err">未收到回答,请重试</span>';
     }
     if (gotDelta && !failed) addFeedbackBar(slot.text.parentElement);
+    if (actions.length && !failed) renderActions(slot.text.parentElement, actions);
   } catch (e) {
     slot.text.innerHTML = '<span class="err">' + escapeHtml(e.message || "网络错误,请稍后重试") + "</span>";
   }
