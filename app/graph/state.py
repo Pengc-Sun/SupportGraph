@@ -17,6 +17,10 @@ class ConversationState(TypedDict, total=False):
     messages: Annotated[list[AnyMessage], add_messages]  # 跨轮历史,checkpointer 续接
     user_id: str
     conversation_id: int
+    resolved_query: str
+    intent_confidence: float
+    order_id: str
+    order_data: dict
     intent: str            # 七类之一
     route: str             # knowledge | business | complaint | chitchat
     evidence: str          # 知识路编号证据文本

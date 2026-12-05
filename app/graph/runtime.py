@@ -59,6 +59,7 @@ def _graph_input(user_id: str, message: str, cid: int) -> dict:
     # checkpointer 持久化普通字段,每轮显式重置,避免上一轮的 answer/trace 等泄漏到本轮
     return {"messages": [HumanMessage(message)], "user_id": user_id,
             "conversation_id": cid,
+            "resolved_query": "", "intent_confidence": 0.0, "order_id": "", "order_data": {},
             "answer": "", "evidence": "", "citations": [], "evidence_strong": False,
             "suggested_actions": [], "steps": 0, "tokens_used": 0,
             "trace": {"__reset__": True}}

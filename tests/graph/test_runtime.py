@@ -77,3 +77,11 @@ def test_graph_input_resets_all_per_turn_fields():
     assert inp["steps"] == 0
     assert inp["tokens_used"] == 0
     assert inp["trace"] == {"__reset__": True}
+
+
+def test_ch06_input_resets_order_and_query():
+    inp = runtime._graph_input("u", "hello", 1)
+    assert inp["resolved_query"] == ""
+    assert inp["intent_confidence"] == 0.0
+    assert inp["order_id"] == ""
+    assert inp["order_data"] == {}
