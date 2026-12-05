@@ -50,6 +50,7 @@ async def run_agent(req: AgentRequest) -> AgentResponse:
     from app.graph.nodes import resolve_answer
     return AgentResponse(
         conversation_id=out["conversation_id"],
+        interrupt=out.get("interrupt"),
         answer=resolve_answer(state),
         tool_calls=calls,
         tool_results=results,
