@@ -1,3 +1,5 @@
+import pytest
+from app.graph.routing import INTENT_TO_ROUTE
 from langchain_core.messages import AIMessage
 
 from app.config import settings
@@ -6,18 +8,28 @@ from app.graph.routing import (
 )
 
 
-def test_route_maps_seven_to_four():
-    cases = {
-        "商品咨询": "knowledge", "退款退货": "knowledge",
-        "物流": "business", "订单": "business", "售后": "business",
-        "投诉": "complaint", "闲聊": "chitchat",
-    }
-    for intent, route in cases.items():
-        assert route_by_intent({"intent": intent}) == route
+@pytest.mark.parametrize("intent,expect", [
+    ("投诉", "escalate"),
+    ("闲聊", "fallback_script"),
+    ("其他", "fallback_script"),
+    ("商品咨询", "knowledge"),
+    ("退款退货", "refund_flow"),
+    ("售后", "refund_flow"),
+    ("物流", "business"),
+    ("订单", "business"),
+])
+def test_route_by_intent_five_outlets(intent, expect):
+    assert route_by_intent({"intent": intent}) == expect
 
 
-def test_route_unknown_intent_defaults_business():
+def test_route_by_intent_unknown_defaults_business():
     assert route_by_intent({"intent": "火星语"}) == "business"
+    assert route_by_intent({}) == "business"
+
+
+def test_intent_to_route_covers_eight_classes():
+    assert set(INTENT_TO_ROUTE) == {
+        "投诉", "闲聊", "其他", "商品咨询", "退款退货", "售后", "物流", "订单"}
 
 
 def test_confidence_gate():
