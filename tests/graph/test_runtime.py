@@ -40,14 +40,14 @@ async def test_stream_turn_maps_events(monkeypatch):
     class FakeGraph:
         async def astream(self, inp, config, stream_mode=None):
             # messages 模式:agent_llm 的 token
-            yield ("messages", (AIMessage("已"), {"langgraph_node": "agent_llm"}))
-            yield ("messages", (AIMessage("发货"), {"langgraph_node": "agent_llm"}))
+            yield ("messages", (AIMessage("已"), {"langgraph_node": "main_agent"}))
+            yield ("messages", (AIMessage("发货"), {"langgraph_node": "main_agent"}))
             # messages 模式:非答复节点 token 应被过滤
             yield ("messages", (AIMessage("订单"), {"langgraph_node": "classify_intent"}))
             # updates 模式:工具帧 + citations + actions
             yield ("updates", {"agent_tools": {"messages": [
                 ToolMessage(content="{}", tool_call_id="1", name="query_logistics")]}})
-            yield ("updates", {"forced_rag": {"citations": [{"n": 1}]}})
+            yield ("updates", {"retrieve_knowledge": {"citations": [{"n": 1}]}})
             yield ("updates", {"complaint_reply": {"answer": "抱歉",
                     "suggested_actions": [{"type": "transfer_human"}]}})
 
@@ -85,3 +85,43 @@ def test_ch06_input_resets_order_and_query():
     assert inp["intent_confidence"] == 0.0
     assert inp["order_id"] == ""
     assert inp["order_data"] == {}
+
+@pytest.mark.asyncio
+async def test_stream_turn_emits_interrupt_event(monkeypatch):
+    async def fake_create(uid): return 9
+    async def fake_append(cid, role, content=None, **k): return 1
+    monkeypatch.setattr(runtime.repository, "create_conversation", fake_create)
+    monkeypatch.setattr(runtime.repository, "append_message", fake_append)
+
+    class Intr:
+        def __init__(self, value): self.value = value
+
+    class FakeGraph:
+        async def astream(self, inp, config, stream_mode=None):
+            yield ("updates", {"fetch_order": None})
+            yield ("updates", {"__interrupt__": (Intr({"type": "select_order",
+                     "orders": [{"order_id": "1001"}]}),)})
+    monkeypatch.setattr(runtime, "get_graph", lambda: FakeGraph())
+    events = [e async for e in runtime.stream_turn("u1", "我要退款", None)]
+    intr = [e for e in events if e["type"] == "interrupt"]
+    assert intr and intr[0]["kind"] == "select_order"
+    assert intr[0]["conversation_id"] == 9
+    assert intr[0]["orders"] == [{"order_id": "1001"}]
+
+
+@pytest.mark.asyncio
+async def test_resume_turn_drives_command(monkeypatch):
+    from langgraph.types import Command
+    seen = {}
+
+    class FakeGraph:
+        async def ainvoke(self, inp, config):
+            seen["is_command"] = isinstance(inp, Command)
+            seen["resume"] = getattr(inp, "resume", None)
+            return {"answer": "这一单可以退款", "messages": []}
+    async def fake_get(cid): return object()
+    monkeypatch.setattr(runtime.repository, "get_conversation", fake_get)
+    monkeypatch.setattr(runtime, "get_graph", lambda: FakeGraph())
+    out = await runtime.resume_turn(5, "1001")
+    assert seen["is_command"] and seen["resume"] == "1001"
+    assert out["conversation_id"] == 5 and out["state"]["answer"] == "这一单可以退款"

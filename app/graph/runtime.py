@@ -1,4 +1,5 @@
 import logging
+from langgraph.types import Command
 from collections.abc import AsyncIterator
 
 from langchain_core.messages import HumanMessage
@@ -11,9 +12,10 @@ from app.graph.build import build_graph
 logger = logging.getLogger(__name__)
 
 # 会流式吐答复 token 的节点(其余节点的模型调用 token 不进 delta)
-ANSWER_NODES = {"agent_llm"}
+ANSWER_NODES = {"main_agent"}
 # 确定性节点把答复写在 state['answer'],整块作为 delta 吐出
-DETERMINISTIC_ANSWER_NODES = {"chitchat_reply", "complaint_reply", "fallback_reply"}
+DETERMINISTIC_ANSWER_NODES = {"script_reply", "complaint_reply", "fallback_reply"}
+CITATION_NODES = {"retrieve_knowledge", "retrieve_policy"}
 
 _graph = None
 _cm = None  # AsyncSqliteSaver context manager,持有以免被 GC
@@ -30,7 +32,7 @@ async def init_graph() -> None:
     checkpointer = await _cm.__aenter__()
     await checkpointer.setup()
     _graph = build_graph(checkpointer=checkpointer)
-    logger.info("ch05 图已编译,checkpointer=%s", settings.checkpointer_db_path)
+    logger.info("ch06 图已编译,checkpointer=%s", settings.checkpointer_db_path)
 
 
 async def close_graph() -> None:
@@ -71,20 +73,14 @@ async def run_turn(user_id, message, conversation_id) -> dict:
     await repository.append_message(cid, "user", content=message)
     config = {"configurable": {"thread_id": str(cid)}}
     final = await get_graph().ainvoke(_graph_input(user_id, message, cid), config)
-    return {"conversation_id": cid, "state": final}
+    return {"conversation_id": cid, "state": final, "interrupt": _interrupt_orders(final)}
 
 
-async def stream_turn(user_id, message, conversation_id) -> AsyncIterator[dict]:
-    """流式:落 user 消息 → astream 多模式 → 映射成事件 dict(供 /api/chat 转 SSE)。"""
-    cid = await _ensure_conversation(user_id, conversation_id)
-    await repository.append_message(cid, "user", content=message)
+async def _stream_events(cid: int, stream_source) -> AsyncIterator[dict]:
     config = {"configurable": {"thread_id": str(cid)}}
-
     actions: list = []
     async for mode, chunk in get_graph().astream(
-        _graph_input(user_id, message, cid), config,
-        stream_mode=["messages", "updates"],
-    ):
+            stream_source, config, stream_mode=["messages", "updates"]):
         if mode == "messages":
             msg, meta = chunk
             if meta.get("langgraph_node") in ANSWER_NODES:
@@ -92,20 +88,56 @@ async def stream_turn(user_id, message, conversation_id) -> AsyncIterator[dict]:
                 if text:
                     yield {"type": "delta", "text": text}
         elif mode == "updates":
+            if "__interrupt__" in chunk:
+                payload = chunk["__interrupt__"][0].value
+                yield {"type": "interrupt", "kind": payload.get("type", ""),
+                       "orders": payload.get("orders", []), "conversation_id": cid}
+                return
             for node, upd in chunk.items():
                 if not isinstance(upd, dict):
                     continue
                 if node in DETERMINISTIC_ANSWER_NODES and upd.get("answer"):
                     yield {"type": "delta", "text": upd["answer"]}
-                if node == "forced_rag" and upd.get("citations"):
+                if node in CITATION_NODES and upd.get("citations"):
                     yield {"type": "citations", "items": upd["citations"]}
                 if node == "agent_tools":
                     for m in upd.get("messages", []):
                         name = getattr(m, "name", None)
-                        if name and name != "create_ticket":
+                        if name and name not in ("create_ticket", "submit_refund"):
                             yield {"type": "tool", "name": name}
                 if upd.get("suggested_actions"):
                     actions = upd["suggested_actions"]
     if actions:
         yield {"type": "actions", "items": actions}
     yield {"type": "done", "conversation_id": cid}
+
+
+async def stream_turn(user_id, message, conversation_id) -> AsyncIterator[dict]:
+    cid = await _ensure_conversation(user_id, conversation_id)
+    await repository.append_message(cid, "user", content=message)
+    async for ev in _stream_events(cid, _graph_input(user_id, message, cid)):
+        yield ev
+
+
+async def stream_resume(conversation_id: int, resume_value) -> AsyncIterator[dict]:
+    """前端点选订单后续跑同一会话的暂停流。"""
+    if await repository.get_conversation(conversation_id) is None:
+        raise ConversationNotFound(conversation_id)
+    async for ev in _stream_events(conversation_id, Command(resume=resume_value)):
+        yield ev
+
+def _interrupt_orders(state: dict):
+    intr = state.get("__interrupt__")
+    if not intr:
+        return None
+    return intr[0].value.get("orders")
+
+
+async def resume_turn(conversation_id: int, resume_value) -> dict:
+    """非流式续跑(供 /api/agent、eval):Command(resume) 回填后跑到下一个中断或结束。"""
+    if await repository.get_conversation(conversation_id) is None:
+        raise ConversationNotFound(conversation_id)
+    config = {"configurable": {"thread_id": str(conversation_id)}}
+    final = await get_graph().ainvoke(Command(resume=resume_value), config)
+    return {"conversation_id": conversation_id, "state": final,
+            "interrupt": _interrupt_orders(final)}
