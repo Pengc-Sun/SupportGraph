@@ -19,7 +19,6 @@ from app.tools.registry import get_all_tools
 
 logger = logging.getLogger(__name__)
 
-CHITCHAT_REPLY = CHITCHAT_REPLY_TEXT
 COMPLAINT_REPLY = COMPLAINT_REPLY_TEXT
 FALLBACK_REPLY = FALLBACK_REPLY_TEXT
 
@@ -31,11 +30,6 @@ def _user_text(state) -> str:
     return ""
 
 
-async def chitchat_reply(state) -> dict:
-    """闲聊:固定话术,零模型调用。"""
-    return {"answer": CHITCHAT_REPLY, "trace": {"route": "chitchat"}}
-
-
 async def complaint_reply(state) -> dict:
     """投诉:安抚话术 + 转人工/建工单两个可选项(后端不执行,交前端自选)。"""
     actions = [
@@ -44,7 +38,7 @@ async def complaint_reply(state) -> dict:
          "draft": {"description": _user_text(state), "ticket_type": "投诉"}},
     ]
     return {"answer": COMPLAINT_REPLY, "suggested_actions": actions,
-            "trace": {"route": "complaint"}}
+            "trace": {"route": "escalate"}}
 
 
 async def fallback_reply(state) -> dict:
@@ -77,7 +71,7 @@ async def classify_intent(state) -> dict:
             "trace": {"intent": intent, "intent_confidence": conf, "route": route}}
 
 
-async def forced_rag(state) -> dict:
+async def retrieve_knowledge(state) -> dict:
     """知识类强制检索(复用 ch03/04 检索器):产出编号证据 + 证据强弱信号。
     复刻 query_faq 的两道生成前证据闸(检索分闸 + 自评闸),但把结果落进 State。"""
     query_raw = _user_text(state)
@@ -133,7 +127,7 @@ def _agent_messages(state) -> list:
     return [SystemMessage(sys), *state.get("messages", [])]
 
 
-async def agent_llm(state, config=None) -> dict:
+async def main_agent(state, config=None) -> dict:
     """ReAct 推理步:调模型(带工具),累加 steps 与 token 消耗。"""
     tools = get_all_tools()
     if state.get("route") != "refund_flow":

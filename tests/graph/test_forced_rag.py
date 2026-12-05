@@ -14,7 +14,7 @@ async def test_forced_rag_strong_builds_evidence(monkeypatch):
     monkeypatch.setattr(nodes.retrieval, "arrange_head_tail", lambda h: h)
     monkeypatch.setattr(nodes.selfcheck, "check_sufficient", _aval({"useful": True, "reason": ""}))
 
-    out = await nodes.forced_rag({"messages": [HumanMessage("退货政策是什么")]})
+    out = await nodes.retrieve_knowledge({"messages": [HumanMessage("退货政策是什么")]})
     assert out["evidence_strong"] is True
     assert "[1]" in out["evidence"]
     assert out["citations"][0]["n"] == 1
@@ -26,7 +26,7 @@ async def test_forced_rag_weak_when_below_threshold(monkeypatch):
     monkeypatch.setattr(nodes.query_understanding, "understand",
                         _aval({"standard": "注销账号", "expanded": []}))
     monkeypatch.setattr(nodes.retrieval, "search_knowledge", _aval([]))
-    out = await nodes.forced_rag({"messages": [HumanMessage("怎么注销账号")]})
+    out = await nodes.retrieve_knowledge({"messages": [HumanMessage("怎么注销账号")]})
     assert out["evidence_strong"] is False
     assert out["trace"]["forced_rag"] is True
 

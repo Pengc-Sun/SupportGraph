@@ -30,7 +30,7 @@ async def test_agent_llm_accumulates_steps_and_tokens(monkeypatch):
             return ai
 
     monkeypatch.setattr(nodes, "get_chat_model", lambda **k: FakeModel())
-    out = await nodes.agent_llm({"messages": [HumanMessage("hi")], "steps": 1, "tokens_used": 100})
+    out = await nodes.main_agent({"messages": [HumanMessage("hi")], "steps": 1, "tokens_used": 100})
     assert out["steps"] == 2
     assert out["tokens_used"] == 115
     assert out["messages"][0] is ai
