@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from fastapi import APIRouter, HTTPException
@@ -8,6 +9,7 @@ from app.schemas.actions import CreateTicketRequest, CreateTicketResponse
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+_refund_locks: dict[int, asyncio.Lock] = {}
 
 
 @router.post("/api/actions/create-ticket", response_model=CreateTicketResponse)
@@ -29,12 +31,24 @@ from app.schemas.actions import (
 @router.post("/api/actions/create-refund", response_model=CreateRefundResponse)
 async def create_refund_action(req: CreateRefundRequest) -> CreateRefundResponse:
     """退款表单提交:写 tickets(ticket_type='退款'),描述带订单号 + 固定类目原因。复用 ch02 工单能力。"""
-    desc = f"退款申请 订单号={req.order_id} 原因={req.reason}"
-    try:
-        ticket_no = await repository.create_ticket(req.conversation_id, desc, "退款")
-    except SQLAlchemyError:
-        logger.exception("退款单创建失败 conv=%s", req.conversation_id)
-        raise HTTPException(status_code=503, detail="退款系统暂时不可用,请稍后重试")
+    async with _refund_locks.setdefault(req.conversation_id, asyncio.Lock()):
+        graph = runtime.get_graph()
+        config = {"configurable": {"thread_id": str(req.conversation_id)}}
+        snapshot = await graph.aget_state(config)
+        actions = snapshot.values.get("suggested_actions", []) if snapshot else []
+        allowed = any(a.get("type") == "refund_form" and
+                      a.get("draft", {}).get("order_id") == req.order_id for a in actions)
+        if not allowed:
+            raise HTTPException(status_code=409, detail="当前会话没有该订单的退款申请入口")
+        desc = f"退款申请 订单号={req.order_id} 原因={req.reason}"
+        try:
+            ticket_no = await repository.create_ticket(req.conversation_id, desc, "退款")
+            await graph.aupdate_state(config, {"suggested_actions": [
+                a for a in actions if not (a.get("type") == "refund_form" and
+                a.get("draft", {}).get("order_id") == req.order_id)]})
+        except SQLAlchemyError:
+            logger.exception("退款单创建失败 conv=%s", req.conversation_id)
+            raise HTTPException(status_code=503, detail="退款系统暂时不可用,请稍后重试")
     return CreateRefundResponse(ticket_no=ticket_no)
 
 from collections.abc import AsyncIterator
@@ -60,6 +74,10 @@ async def resume_action(req: ResumeRequest):
                     yield _sse({"event": "interrupt", "kind": ev["kind"], "orders": ev["orders"], "conversation_id": ev["conversation_id"]})
                 elif ev["type"] == "done":
                     yield _sse({"event": "done", "conversation_id": ev["conversation_id"]})
+        except runtime.InvalidResume:
+            yield "event: error\n"
+            yield _sse({"message": "订单选择已失效，请重新发起退款申请"})
+            return
         except runtime.ConversationNotFound:
             yield "event: error\n"
             yield _sse({"message": "会话不存在"})

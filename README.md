@@ -104,6 +104,18 @@ make judge-check    # 裁判校准:台账已处置个案原样重放,量与人�
 
 评估报告在 `/rag-eval` 页可视化:检索 Recall@5 / MRR、证据覆盖度、答案覆盖度、忠实度、拒答率、编造个案台账(跨轮累计 + 处置状态 + 证据快照)。
 
+### Ch06 意图识别与对话管理
+
+```bash
+make smoke-interrupt  # LangGraph 暂停/恢复事件形状
+make eval-ch06        # 真实 HTTP 验收（默认服务 :8000；其他端口设置 CH06_BASE_URL）
+uv run python -m scripts.eval_intent
+uv run python -m scripts.eval_coref
+uv run python -m scripts.eval_expand
+```
+
+ch06 将意图扩为八类与五个流程出口；退款/售后先查询订单，再扩写检索政策，证据足够才由 Agent 判断能否申请退款。缺订单号时，聊天页显示可点选订单卡；点选后从原会话继续。退款按钮打开固定原因下拉表单。部署已有数据库前执行 `sql/ch06-ticket-type.sql`，为 `tickets.ticket_type` 增加「退款」。政策检索需配置 `EMBED_API_KEY` 与 `RERANK_API_KEY` 并建立知识集合；缺少时验收明确标为 pending。
+
 ## 测试
 
 ```bash

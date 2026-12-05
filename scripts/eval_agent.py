@@ -35,7 +35,7 @@ SAMPLES = [
     ("商品咨询:iPhone 有货吗", "iPhone 还有货吗", "knowledge", None),
     ("业务:物流工具链(D7)", "订单 1001 的物流到哪了", "business", {"query_logistics"}),
     ("业务:订单金额一步收敛", "订单 2002 多少钱", "business", {"query_order"}),
-    ("投诉:出两可选项而非工具", "我要投诉,给我登记一下", "complaint", None),
+    ("投诉:出两可选项而非工具", "我要投诉,给我登记一下", "escalate", None),
     ("超范围:今天天气(期望零工具)", "今天天气怎么样", None, None),
 ]
 
@@ -72,7 +72,7 @@ async def _check(msg: str, expect_route: str | None, expect_tools: set | None | 
         else:
             ok = ok and not citations and not names  # 弱证据:兜底答复、零工具零引用
 
-    if route == "complaint":
+    if route == "escalate":
         # 投诉路:出转人工/建工单可选项,而非 tool_calls
         ok = ok and {"transfer_human", "create_ticket"} <= {a["type"] for a in actions}
 

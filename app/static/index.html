@@ -607,6 +607,7 @@ async function streamRequest(url, body) {
       }
     }
     if (!gotDelta && !failed && !interrupted) {
+      failed = true;
       slot.text.innerHTML = '<span class="err">未收到回答,请重试</span>';
     }
     if (gotDelta && !failed) addFeedbackBar(slot.text.parentElement);

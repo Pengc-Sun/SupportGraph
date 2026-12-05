@@ -24,6 +24,9 @@ _cm = None  # AsyncSqliteSaver context manager,持有以免被 GC
 class ConversationNotFound(Exception):
     pass
 
+class InvalidResume(Exception):
+    pass
+
 
 async def init_graph() -> None:
     """lifespan 起:开持久 checkpointer + setup + 编译图。"""
@@ -119,10 +122,19 @@ async def stream_turn(user_id, message, conversation_id) -> AsyncIterator[dict]:
         yield ev
 
 
+async def _check_pending_order(conversation_id: int, resume_value: str) -> None:
+    config = {"configurable": {"thread_id": str(conversation_id)}}
+    snap = await get_graph().aget_state(config)
+    interrupts = getattr(snap, "interrupts", ()) if snap else ()
+    orders = interrupts[0].value.get("orders", []) if interrupts else []
+    if not snap or "fetch_order" not in snap.next or resume_value not in {o.get("order_id") for o in orders}:
+        raise InvalidResume("没有待选择的订单")
+
 async def stream_resume(conversation_id: int, resume_value) -> AsyncIterator[dict]:
     """前端点选订单后续跑同一会话的暂停流。"""
     if await repository.get_conversation(conversation_id) is None:
         raise ConversationNotFound(conversation_id)
+    await _check_pending_order(conversation_id, resume_value)
     async for ev in _stream_events(conversation_id, Command(resume=resume_value)):
         yield ev
 
@@ -138,6 +150,7 @@ async def resume_turn(conversation_id: int, resume_value) -> dict:
     if await repository.get_conversation(conversation_id) is None:
         raise ConversationNotFound(conversation_id)
     config = {"configurable": {"thread_id": str(conversation_id)}}
+    await _check_pending_order(conversation_id, resume_value)
     final = await get_graph().ainvoke(Command(resume=resume_value), config)
     return {"conversation_id": conversation_id, "state": final,
             "interrupt": _interrupt_orders(final)}

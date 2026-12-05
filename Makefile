@@ -69,3 +69,7 @@ eval-ch05:  ## ch05 五验收端到端评估(直连图 runtime,需 MySQL)
 .PHONY: smoke-interrupt
 smoke-interrupt:
 	uv run python -m scripts.smoke_interrupt
+
+.PHONY: eval-ch06
+eval-ch06:
+	uv run python -m scripts.eval_ch06

@@ -9,6 +9,9 @@ async def test_run_turn_creates_conversation_when_none(monkeypatch):
     async def fake_append(cid, role, content=None, **k): return 1
 
     class FakeGraph:
+        async def aget_state(self, config):
+            intr = type("I", (), {"value": {"orders": [{"order_id":"1001"}]}})()
+            return type("S", (), {"next": ("fetch_order",), "interrupts": (intr,)})()
         async def ainvoke(self, inp, config):
             return {"answer": "hi", "messages": [], "conversation_id": inp["conversation_id"]}
 
@@ -115,6 +118,9 @@ async def test_resume_turn_drives_command(monkeypatch):
     seen = {}
 
     class FakeGraph:
+        async def aget_state(self, config):
+            intr = type("I", (), {"value": {"orders": [{"order_id":"1001"}]}})()
+            return type("S", (), {"next": ("fetch_order",), "interrupts": (intr,)})()
         async def ainvoke(self, inp, config):
             seen["is_command"] = isinstance(inp, Command)
             seen["resume"] = getattr(inp, "resume", None)
@@ -125,3 +131,13 @@ async def test_resume_turn_drives_command(monkeypatch):
     out = await runtime.resume_turn(5, "1001")
     assert seen["is_command"] and seen["resume"] == "1001"
     assert out["conversation_id"] == 5 and out["state"]["answer"] == "这一单可以退款"
+
+@pytest.mark.asyncio
+async def test_resume_rejects_unpaused_graph(monkeypatch):
+    class Graph:
+        async def aget_state(self, config): return type("S", (), {"next": (), "interrupts": ()})()
+    async def found(cid): return object()
+    monkeypatch.setattr(runtime.repository, "get_conversation", found)
+    monkeypatch.setattr(runtime, "get_graph", lambda: Graph())
+    with pytest.raises(runtime.InvalidResume):
+        await runtime.resume_turn(5, "1001")

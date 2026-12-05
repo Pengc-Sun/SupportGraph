@@ -65,3 +65,12 @@ def _aval(value):
     async def _f(*a, **k):
         return value
     return _f
+
+@pytest.mark.asyncio
+async def test_knowledge_retrieval_unavailable_falls_back(monkeypatch):
+    monkeypatch.setattr(nodes.query_understanding, "understand", _aval({"standard": "退货政策", "expanded": []}))
+    async def unavailable(*a, **kw): raise ConnectionError("Milvus unavailable")
+    monkeypatch.setattr(nodes.retrieval, "search_knowledge", unavailable)
+    out = await nodes.retrieve_knowledge({"messages": [HumanMessage("退货政策是什么")]})
+    assert out["evidence_strong"] is False
+    assert out["trace"]["forced_rag"] is True

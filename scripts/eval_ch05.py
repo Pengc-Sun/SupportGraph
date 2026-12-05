@@ -9,7 +9,7 @@ import sys
 from app.api.agent import _views_from_state  # Ruling 7 的本轮消息切片重建,复用同一实现
 from app.config import settings
 from app.graph import runtime
-from app.graph.nodes import CHITCHAT_REPLY, COMPLAINT_REPLY
+from app.graph.nodes import SCRIPT_REPLY_CHITCHAT, COMPLAINT_REPLY
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 
@@ -57,7 +57,7 @@ async def case3_complaint_actions():
     calls, _ = _views_from_state(state)
     types = {a["type"] for a in state.get("suggested_actions", [])}
     ok = ({"transfer_human", "create_ticket"} <= types
-          and state.get("route") == "complaint"
+          and state.get("route") == "escalate"
           and state.get("answer") == COMPLAINT_REPLY
           and not calls)  # 不自动建单:投诉路零工具执行
     return (PASS if ok else FAIL), f"route={state.get('route')} actions={sorted(types)} tools={[tc.name for tc in calls]}"
@@ -67,8 +67,8 @@ async def case4_chitchat_fixed():
     """验收4:闲聊固定话术,零工具零模型答复。"""
     state = await _turn("你好呀")
     calls, _ = _views_from_state(state)
-    ok = (not calls and state.get("route") == "chitchat"
-          and state.get("answer") == CHITCHAT_REPLY)
+    ok = (not calls and state.get("route") == "fallback_script"
+          and state.get("answer") == SCRIPT_REPLY_CHITCHAT)
     return (PASS if ok else FAIL), f"route={state.get('route')} answer={state.get('answer', '')[:20]!r} tools={[tc.name for tc in calls]}"
 
 

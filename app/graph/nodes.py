@@ -78,7 +78,12 @@ async def retrieve_knowledge(state) -> dict:
     u = await query_understanding.understand(query_raw)
     query = u["standard"]
 
-    hits = await retrieval.search_knowledge(query, strategy="hybrid_rerank")
+    try:
+        hits = await retrieval.search_knowledge(query, strategy="hybrid_rerank")
+    except Exception:
+        logger.warning("知识检索暂不可用，执行证据不足兜底", exc_info=True)
+        return {"evidence_strong": False,
+                "trace": {"forced_rag": True, "evidence_top": 0.0, "unavailable": True}}
     top = hits[0]["rerank_score"] if hits else 0.0
 
     # 机械闸:无召回 or 最高分低于阈值

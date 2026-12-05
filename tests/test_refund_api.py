@@ -19,6 +19,12 @@ def test_create_refund_writes_ticket(client, monkeypatch):
         return "T20260716001"
     from app.api import actions
     monkeypatch.setattr(actions.repository, "create_ticket", fake_create)
+    class Graph:
+        async def aget_state(self, config):
+            return type("Snapshot", (), {"values": {"suggested_actions": [
+                {"type": "refund_form", "draft": {"order_id": "1001"}}]}})()
+        async def aupdate_state(self, config, update): pass
+    monkeypatch.setattr(actions.runtime, "get_graph", lambda: Graph())
     r = client.post("/api/actions/create-refund", json={
         "conversation_id": 7, "order_id": "1001", "reason": "质量问题"})
     assert r.status_code == 200
@@ -44,3 +50,26 @@ def test_resume_endpoint_streams(client, monkeypatch):
     body = r.text
     assert "这一单可以退款" in body
     assert "refund_form" in body and "[DONE]" in body
+
+def test_create_refund_requires_confirmed_action(client, monkeypatch):
+    from app.api import actions
+    class Graph:
+        async def aget_state(self, config):
+            return type("Snapshot", (), {"values": {"suggested_actions": []}})()
+    monkeypatch.setattr(actions.runtime, "get_graph", lambda: Graph())
+    r = client.post("/api/actions/create-refund", json={
+        "conversation_id": 7, "order_id": "1001", "reason": "质量问题"})
+    assert r.status_code == 409
+
+def test_create_refund_cannot_replay(client, monkeypatch):
+    from app.api import actions
+    state = {"suggested_actions": [{"type": "refund_form", "draft": {"order_id": "1001"}}]}
+    class Graph:
+        async def aget_state(self, config): return type("S", (), {"values": state})()
+        async def aupdate_state(self, config, update): state.update(update)
+    monkeypatch.setattr(actions.runtime, "get_graph", lambda: Graph())
+    async def create(*args): return "T1"
+    monkeypatch.setattr(actions.repository, "create_ticket", create)
+    payload={"conversation_id": 7,"order_id":"1001","reason":"质量问题"}
+    assert client.post("/api/actions/create-refund",json=payload).status_code == 200
+    assert client.post("/api/actions/create-refund",json=payload).status_code == 409
