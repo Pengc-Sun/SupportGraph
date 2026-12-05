@@ -8,7 +8,7 @@ from app.graph.state import ConversationState
 def _builder() -> StateGraph:
     b = StateGraph(ConversationState)
     # 节点
-    b.add_node("coref", nodes.coref)
+    b.add_node("coref", nodes.resolve_reference)
     b.add_node("classify_intent", nodes.classify_intent)
     b.add_node("forced_rag", nodes.forced_rag)
     b.add_node("confidence_check", nodes.confidence_check)  # 实体节点(trace 门控);判断在其后条件边

@@ -38,8 +38,9 @@ async def test_confidence_check_traces_decision():
 
 
 @pytest.mark.asyncio
-async def test_coref_passthrough():
-    out = await nodes.coref({"messages": [HumanMessage("它怎么退货")]})
+async def test_coref_passthrough(monkeypatch):
+    monkeypatch.setattr(nodes.coref, "resolve", _aval("它怎么退货"))
+    out = await nodes.resolve_reference({"messages": [HumanMessage("它怎么退货")]})
     assert out["trace"]["coref"] == "passthrough"
 
 
