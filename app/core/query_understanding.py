@@ -48,3 +48,27 @@ async def understand(query: str) -> dict:
         logger.warning("Query 改写解析失败,降级为原 query: %s", query)
         return {"standard": query, "expanded": []}
     return {"standard": r.standard or query, "expanded": list(r.expanded or [])}
+
+
+from app.core.prompts import EXPAND_QUERIES_PROMPT
+
+class _Expanded(BaseModel):
+    queries: list[str] = Field(min_length=3, max_length=3)
+
+async def expand_queries(query: str) -> list[str]:
+    """只在退款政策节点调用；无效扩写降级原问，不伪造三条。"""
+    try:
+        model = get_chat_model(extra_body={"thinking": {"type": "disabled"}}, temperature=0)
+        chain = EXPAND_QUERIES_PROMPT | model.with_structured_output(
+            _Expanded, method="function_calling", include_raw=True)
+        out = await chain.ainvoke({"query": query})
+        parsed = out.get("parsed")
+        if parsed is None:
+            calls = getattr(out.get("raw"), "tool_calls", [])
+            parsed = _Expanded.model_validate(calls[0]["args"]) if calls else None
+        qs = [q.strip() for q in parsed.queries] if parsed else []
+        if len(qs) == 3 and all(qs) and len(set(qs)) == 3:
+            return qs
+    except Exception:
+        logger.warning("扩写失败，使用原查询", exc_info=True)
+    return [query]
