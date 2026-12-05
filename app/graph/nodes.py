@@ -199,3 +199,26 @@ def _history_text(state, max_turns: int = 6) -> str:
         if text:
             lines.append(f"{role}:{text}")
     return "\n".join(lines)
+
+
+import re
+from langgraph.types import interrupt
+from app.tools import business
+
+_ORDER_RE = re.compile(r"(?:订单(?:号)?|单号)\s*[:：#]?\s*([0-9]{4,})(?![0-9])")
+
+def _extract_order_id(text: str) -> str | None:
+    match = _ORDER_RE.search(text or "")
+    return match.group(1) if match else None
+
+async def fetch_order(state) -> dict:
+    oid = state.get("order_id") or _extract_order_id(state.get("resolved_query") or _user_text(state))
+    if not oid:
+        orders = business.list_user_orders(state.get("user_id", ""))
+        offered = {o["order_id"] for o in orders}
+        oid = interrupt({"type": "select_order", "orders": orders})
+        while not isinstance(oid, str) or oid not in offered:
+            oid = interrupt({"type": "select_order", "orders": orders})
+    data = await business.query_order.ainvoke({"order_id": oid})
+    return {"order_id": oid, "order_data": data,
+            "trace": {"fetch_order": {"order_id": oid}}}

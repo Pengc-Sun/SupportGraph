@@ -20,6 +20,9 @@ class LogisticsInput(BaseModel):
 @tool(args_schema=OrderInput)
 async def query_order(order_id: str) -> dict:
     """查询订单的状态、金额、下单时间和商品名。用于用户询问某个订单情况时。"""
+    return order_snapshot(order_id)
+
+def order_snapshot(order_id: str) -> dict:
     rng = random.Random(f"order:{order_id}")
     return {
         "order_id": order_id,
@@ -99,3 +102,15 @@ async def create_ticket(
     description 填用户问题描述,ticket_type 从 售后/投诉/咨询 中选。"""
     ticket_no = await repository.create_ticket(conversation_id, description, ticket_type)
     return {"ticket_no": ticket_no, "status": "已转人工"}
+
+def list_user_orders(user_id: str) -> list[dict]:
+    """按 user_id 稳定列出该用户的 2-4 笔订单(mock,不落库)。每笔用 order_snapshot 同源,
+    前端选中后回填 order_id 即可 query_order。"""
+    rng = random.Random(f"user_orders:{user_id}")
+    ids = [str(i) for i in rng.sample(range(1000, 10000), rng.randint(2, 4))]
+    out = []
+    for oid in ids:
+        s = order_snapshot(oid)
+        out.append({"order_id": oid, "product": s["product"],
+                    "status": s["status"], "amount": s["amount"]})
+    return out
