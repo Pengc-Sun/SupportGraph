@@ -133,3 +133,35 @@ async def test_policy_empty_does_not_allow_refund(monkeypatch):
     out = await nodes.retrieve_policy({"resolved_query": "订单1001能退吗"})
     assert out["evidence_strong"] is False
     assert not out.get("citations")
+
+from langchain_core.messages import SystemMessage
+
+
+@pytest.mark.asyncio
+async def test_agent_tools_intercepts_submit_refund():
+    ai = AIMessage(content="", tool_calls=[
+        {"id": "r1", "name": "submit_refund", "args": {"order_id": "1001", "reason": None}}])
+    out = await nodes.agent_tools({"messages": [ai], "route": "refund_flow", "order_id": "1001", "evidence_strong": True})
+    assert out["suggested_actions"] == [{"type": "refund_form", "draft": {"order_id": "1001", "reason": None}}]
+    tm = out["messages"][0]
+    assert tm.name == "submit_refund"                       # 合成 ToolMessage 促收敛
+    assert "退款" in tm.content
+
+
+def test_agent_messages_injects_order_and_policy_on_refund():
+    msgs = nodes._agent_messages({
+        "route": "refund_flow",
+        "order_data": {"order_id": "1001", "status": "已签收", "product": "猫粮 5kg"},
+        "evidence": "[1] 退货: 7天无理由",
+        "messages": [HumanMessage("这单能退吗")]})
+    sys = msgs[0]
+    assert isinstance(sys, SystemMessage)
+    assert "7天无理由" in sys.content                        # 政策证据注入
+    assert "猫粮 5kg" in sys.content and "submit_refund" in sys.content  # 订单数据 + 判定指令
+
+
+def test_agent_messages_knowledge_path_still_injects_evidence():
+    msgs = nodes._agent_messages({
+        "route": "knowledge", "evidence": "[1] 运费: 满99包邮",
+        "messages": [HumanMessage("运费多少")]})
+    assert "满99包邮" in msgs[0].content                     # 放宽条件后知识路不回归

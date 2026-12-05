@@ -1,4 +1,6 @@
 import logging
+import json
+from app.core.prompts import REFUND_JUDGE_HINT
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
@@ -122,16 +124,21 @@ _KNOWLEDGE_EVIDENCE_HINT = (
 
 
 def _agent_messages(state) -> list:
-    """system(知识路拼证据) + 跨轮历史。"""
+    """system(有证据就拼,知识路/退款路通用;退款路再拼 order_data + 判定指令) + 跨轮历史。"""
     sys = AGENT_SYSTEM
-    if state.get("route") == "knowledge" and state.get("evidence"):
-        sys = AGENT_SYSTEM + _KNOWLEDGE_EVIDENCE_HINT + state["evidence"]
+    if state.get("evidence"):
+        sys = sys + _KNOWLEDGE_EVIDENCE_HINT + state["evidence"]
+    if state.get("route") == "refund_flow":
+        sys = sys + REFUND_JUDGE_HINT + json.dumps(state.get("order_data", {}), ensure_ascii=False)
     return [SystemMessage(sys), *state.get("messages", [])]
 
 
 async def agent_llm(state, config=None) -> dict:
     """ReAct 推理步:调模型(带工具),累加 steps 与 token 消耗。"""
-    model = get_chat_model(streaming=True).bind_tools(get_all_tools())
+    tools = get_all_tools()
+    if state.get("route") != "refund_flow":
+        tools = [t for t in tools if t.name != "submit_refund"]
+    model = get_chat_model(streaming=True).bind_tools(tools)
     ai: AIMessage = await model.ainvoke(_agent_messages(state), config)
     used = (ai.usage_metadata or {}).get("total_tokens", 0) if ai.usage_metadata else 0
     return {"messages": [ai],
@@ -153,6 +160,18 @@ async def agent_tools(state) -> dict:
             tool_msgs.append(ToolMessage(
                 content="已把『建工单』选项交给用户自行确认。请用一句话简要说明并停止,不要再调用任何工具。",
                 tool_call_id=tc["id"], name="create_ticket"))
+        elif tc["name"] == "submit_refund":
+            if (state.get("route") != "refund_flow" or not state.get("evidence_strong")
+                    or tc["args"].get("order_id") != state.get("order_id")):
+                tool_msgs.append(ToolMessage(content="无法为该订单提供退款入口，请联系人工客服。",
+                    tool_call_id=tc["id"], name="submit_refund", status="error"))
+                continue
+            actions.append({"type": "refund_form",
+                            "draft": {"order_id": tc["args"].get("order_id", ""),
+                                      "reason": tc["args"].get("reason")}})
+            tool_msgs.append(ToolMessage(
+                content="已把『提交退款工单』选项交给用户确认。请用一句话说明这一单可以退款并停止,不要再调用任何工具。",
+                tool_call_id=tc["id"], name="submit_refund"))
         else:
             run = await execute_tool_call(tc, state.get("conversation_id", 0))
             tool_msgs.append(run.tool_message)
