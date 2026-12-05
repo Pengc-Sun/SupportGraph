@@ -163,6 +163,7 @@
   }
   #send:disabled { opacity: .5; cursor: not-allowed; }
   .hint { max-width: 860px; margin: 6px auto 0; font-size: 12px; color: var(--sub); }
+.order-picker{display:grid;gap:8px;margin-top:12px}.order-card{text-align:left;padding:12px;border:1px solid #ddd;border-radius:10px;background:#fff;cursor:pointer}.order-card:hover{border-color:#7c6be8;background:#f5f3ff}.order-card:disabled{opacity:.5;cursor:default}.refund-input{display:block;width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;box-sizing:border-box}
 </style>
 </head>
 <body>
@@ -194,6 +195,18 @@
       <button type="button" id="ticket-cancel">取消</button>
       <button type="button" id="ticket-submit">提交</button>
     </div>
+  </div>
+</div>
+<div class="modal-mask" id="refund-mask">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="refund-title">
+    <h3 id="refund-title">提交退款工单</h3>
+    <label for="refund-order">订单号</label><input class="refund-input" id="refund-order" readonly>
+    <label for="refund-reason">退款原因 <span class="req">*</span></label>
+    <select id="refund-reason"><option value="" selected disabled>请选择退款原因</option>
+      <option>七天无理由</option><option>质量问题</option><option>发错货</option><option>不想要了</option><option>其他</option>
+    </select>
+    <div class="modal-err" id="refund-err"></div>
+    <div class="modal-btns"><button type="button" id="refund-cancel">取消</button><button type="button" id="refund-submit">提交退款申请</button></div>
   </div>
 </div>
 <footer>
@@ -349,7 +362,7 @@ function addBotText(text) {
 }
 
 // ---------- actions 帧:转人工 / 建工单两独立按钮 ----------
-function renderActions(bubble, items) {
+function renderActions(bubble, items, cid) {
   const bar = document.createElement("div");
   bar.className = "action-bar";
   for (const a of items) {
@@ -367,6 +380,9 @@ function renderActions(bubble, items) {
     } else if (a.type === "create_ticket") {
       btn.textContent = "建工单";
       btn.addEventListener("click", () => openTicketModal(btn));
+    } else if (a.type === "refund_form") {
+      btn.textContent = "提交退款工单";
+      btn.addEventListener("click", () => openRefundModal(btn, cid, a.draft.order_id));
     } else {
       continue;
     }
@@ -441,6 +457,63 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape" && ticketMask.classList.contains("open")) closeTicketModal();
 });
 
+
+const refundMask = document.getElementById("refund-mask");
+const refundOrder = document.getElementById("refund-order");
+const refundReason = document.getElementById("refund-reason");
+const refundErr = document.getElementById("refund-err");
+const refundSubmit = document.getElementById("refund-submit");
+let refundContext = null;
+function openRefundModal(btn, cid, oid) {
+  if (busy || !cid || cid !== getConversationId()) return;
+  refundContext = {btn, cid, oid}; refundOrder.value = oid; refundReason.value = "";
+  refundReason.classList.remove("invalid"); refundErr.style.display = "none";
+  refundMask.classList.add("open"); refundReason.focus();
+}
+function closeRefundModal() {
+  if (refundSubmit.disabled) return;
+  refundMask.classList.remove("open"); refundContext = null;
+}
+document.getElementById("refund-cancel").onclick = closeRefundModal;
+refundMask.addEventListener("click", e => {if(e.target === refundMask) closeRefundModal();});
+document.addEventListener("keydown", e => {if(e.key === "Escape") closeRefundModal();});
+refundSubmit.onclick = async () => {
+  if (!refundContext || refundSubmit.disabled) return;
+  const ctx = refundContext;
+  if (!refundReason.value) {
+    refundReason.classList.add("invalid"); refundErr.textContent = "请选择退款原因";
+    refundErr.style.display = "block"; return;
+  }
+  refundSubmit.disabled = true; refundErr.style.display = "none";
+  try {
+    const resp = await fetch("/api/actions/create-refund", {method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({conversation_id:ctx.cid, order_id:ctx.oid, reason:refundReason.value})});
+    const result = await resp.json();
+    if (!resp.ok || !result.ticket_no) throw new Error("退款申请提交失败，请稍后重试");
+    ctx.btn.disabled = true; refundSubmit.disabled = false; closeRefundModal();
+    addBotText("退款申请已提交:" + result.ticket_no);
+  } catch(e) {refundErr.textContent = e.message; refundErr.style.display = "block";}
+  finally {refundSubmit.disabled = false;}
+};
+function renderOrders(bubble, orders, cid) {
+  const group = document.createElement("div"); group.className = "order-picker";
+  for (const order of orders) {
+    const btn = document.createElement("button"); btn.type = "button"; btn.className = "order-card";
+    btn.textContent = `订单 ${order.order_id} · ${order.product} · ${order.status} · ¥${order.amount}`;
+    btn.onclick = async () => {
+      if (busy || cid !== getConversationId()) return;
+      group.querySelectorAll("button").forEach(b=>b.disabled=true);
+      busy = true; sendEl.disabled = true;
+      addUserMsg("选择订单 " + order.order_id);
+      const ok = await streamRequest("/api/actions/resume", {conversation_id:cid, order_id:order.order_id});
+      busy = false; sendEl.disabled = false;
+      if (!ok) group.querySelectorAll("button").forEach(b=>b.disabled=false);
+    };
+    group.appendChild(btn);
+  }
+  bubble.appendChild(group); scrollBottom();
+}
+
 // ---------- 引用来源浮层 ----------
 const citePop = document.createElement("div");
 citePop.id = "cite-pop";
@@ -476,15 +549,16 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") hideCitePop(
 
 // ---------- SSE 对话 ----------
 let busy = false;
-async function streamChat(message) {
+async function streamRequest(url, body) {
   const slot = addBotMsg();
-  let raw = "", gotDelta = false, failed = false, citations = [], actions = [];
+  let raw = "", gotDelta = false, interrupted = false, failed = false, citations = [], actions = [];
+  let cid = body.conversation_id;
   slot.text._cites = citations;
   try {
-    const resp = await fetch("/api/chat", {
+    const resp = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ user_id: getUserId(), message, conversation_id: getConversationId() }),
+      body: JSON.stringify(body),
     });
     if (!resp.ok || !resp.body) {
       let detail = "请求失败(" + resp.status + ")";
@@ -520,22 +594,29 @@ async function streamChat(message) {
           continue;
         }
         if (frame.event === "actions") { actions = Array.isArray(frame.items) ? frame.items : []; continue; }
-        if (frame.event === "done") { if (frame.conversation_id != null) setConversationId(frame.conversation_id); continue; }
+        if (frame.event === "done") { if (frame.conversation_id != null) {cid=frame.conversation_id;setConversationId(cid);} continue; }
+        if (frame.event === "interrupt") {
+          interrupted = true; cid = frame.conversation_id; setConversationId(cid);
+          slot.text.textContent = "请选择需要办理售后的订单：";
+          renderOrders(slot.text.parentElement, frame.orders || [], cid); continue;
+        }
         if (typeof frame.delta === "string") {
           raw += frame.delta; gotDelta = true;
           slot.text.innerHTML = renderMarkdown(raw, citations); scrollBottom();
         }
       }
     }
-    if (!gotDelta && !failed) {
+    if (!gotDelta && !failed && !interrupted) {
       slot.text.innerHTML = '<span class="err">未收到回答,请重试</span>';
     }
     if (gotDelta && !failed) addFeedbackBar(slot.text.parentElement);
-    if (actions.length && !failed) renderActions(slot.text.parentElement, actions);
+    if (actions.length && !failed) renderActions(slot.text.parentElement, actions, cid);
   } catch (e) {
+    failed = true;
     slot.text.innerHTML = '<span class="err">' + escapeHtml(e.message || "网络错误,请稍后重试") + "</span>";
   }
   scrollBottom();
+  return !failed;
 }
 
 async function send() {
@@ -544,7 +625,7 @@ async function send() {
   busy = true; sendEl.disabled = true;
   inputEl.value = "";
   addUserMsg(message);
-  await streamChat(message);
+  await streamRequest("/api/chat", {user_id:getUserId(),message,conversation_id:getConversationId()});
   busy = false; sendEl.disabled = false;
   inputEl.focus();
 }
@@ -554,6 +635,8 @@ inputEl.addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
 });
 document.getElementById("new-chat").addEventListener("click", () => {
+  if (busy || refundSubmit.disabled) return;
+  closeRefundModal();
   clearConversationId();
   messagesEl.innerHTML = "";
   inputEl.focus();

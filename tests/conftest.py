@@ -42,6 +42,8 @@ async def _test_engine():
     async with engine.begin() as conn:
         for s in _create_table_stmts():
             await conn.execute(text(s))
+    async with engine.begin() as conn:
+        await conn.execute(text("ALTER TABLE tickets MODIFY COLUMN ticket_type ENUM('售后','投诉','咨询','退款') NOT NULL"))
     yield engine
     await engine.dispose()
 

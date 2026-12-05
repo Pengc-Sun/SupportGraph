@@ -8,7 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.graph import runtime
 from app.graph.build import build_graph
-from app.graph.nodes import CHITCHAT_REPLY, COMPLAINT_REPLY
+from app.graph.nodes import SCRIPT_REPLY_CHITCHAT, COMPLAINT_REPLY
 from app.main import app
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -21,6 +21,8 @@ def client():
 
 @pytest.fixture()
 def real_graph(monkeypatch):
+    async def passthrough(q, history=""): return q
+    monkeypatch.setattr("app.core.coref.resolve", passthrough)
     graph = build_graph(checkpointer=InMemorySaver())
     monkeypatch.setattr(runtime, "get_graph", lambda: graph)
     return graph
@@ -59,12 +61,12 @@ async def test_agent_endpoint_returns_tool_trace(client, db_session_factory, db_
 
 async def test_agent_chitchat_via_graph_has_no_tools(client, db_session_factory, db_clean,
                                                      real_graph, monkeypatch):
-    async def fake_classify(query): return "闲聊"
+    async def fake_classify(query, history=""): return {"intent": "闲聊", "confidence": 1.0}
     monkeypatch.setattr("app.core.intent.classify", fake_classify)
     r = await client.post("/api/agent", json={"user_id": "u1", "message": "你好呀"})
     assert r.status_code == 200
     body = r.json()
-    assert body["answer"] == CHITCHAT_REPLY
+    assert body["answer"] == SCRIPT_REPLY_CHITCHAT
     assert body["tool_calls"] == []
     assert body["tool_results"] == []
     assert body["suggested_actions"] == []
@@ -75,7 +77,7 @@ async def test_agent_second_turn_does_not_leak_previous_actions(client, db_sessi
                                                                 db_clean, real_graph, monkeypatch):
     """checkpointer 跨轮持久:上一轮投诉的 suggested_actions 不得泄漏进本轮闲聊。"""
     intent = "投诉"
-    async def fake_classify(query): return intent
+    async def fake_classify(query, history=""): return {"intent": intent, "confidence": 1.0}
     monkeypatch.setattr("app.core.intent.classify", fake_classify)
     first = await client.post("/api/agent", json={"user_id": "u1", "message": "快递破损,投诉!"})
     assert first.status_code == 200
@@ -89,7 +91,7 @@ async def test_agent_second_turn_does_not_leak_previous_actions(client, db_sessi
     assert second.status_code == 200
     b2 = second.json()
     assert b2["conversation_id"] == b1["conversation_id"]
-    assert b2["answer"] == CHITCHAT_REPLY
+    assert b2["answer"] == SCRIPT_REPLY_CHITCHAT
     assert b2["suggested_actions"] == []
     assert b2["tool_calls"] == []
 
