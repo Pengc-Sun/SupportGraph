@@ -5,6 +5,7 @@ from sqlalchemy import case as sa_case, func, select
 import app.db.base as db          # 用模块属性引用,便于测试 monkeypatch async_session
 from app.db.models import (
     Conversation,
+    ConversationSummary,
     Faq,
     FaithCase,
     KnowledgeChunk,
@@ -13,6 +14,7 @@ from app.db.models import (
     QaExtractionStaging,
     Ticket,
 )
+from app.config import settings
 
 _TICKET_SEQ = 0
 
@@ -329,3 +331,75 @@ async def faith_case_status_map() -> dict[str, str]:
     async with db.async_session() as s:
         rows = (await s.execute(select(FaithCase.eval_id, FaithCase.status))).all()
         return {eid: st for eid, st in rows}
+
+
+async def count_messages_after(conversation_id: int, after_id: int | None) -> int:
+    async with db.async_session() as s:
+        stmt = select(func.count(Message.id)).where(Message.conversation_id == conversation_id)
+        if after_id is not None:
+            stmt = stmt.where(Message.id > after_id)
+        return (await s.execute(stmt)).scalar_one()
+
+async def list_dialog_messages(conversation_id: int) -> list[Message]:
+    async with db.async_session() as s:
+        result = await s.execute(select(Message).where(
+            Message.conversation_id == conversation_id,
+            Message.role.in_(["user", "assistant"])).order_by(Message.id))
+        return list(result.scalars())
+
+async def update_conversation_summary(cid: int, summary: str, upto_msg_id: int) -> None:
+    async with db.async_session() as s:
+        conv = await s.get(Conversation, cid, with_for_update=True)
+        if conv is None: raise ValueError("conversation not found")
+        conv.summary, conv.summary_upto_msg_id = summary, upto_msg_id
+        await s.commit()
+
+async def update_layer1_from(cid: int, msg_id: int) -> None:
+    async with db.async_session() as s:
+        conv = await s.get(Conversation, cid, with_for_update=True)
+        if conv is None: raise ValueError("conversation not found")
+        conv.layer1_from_msg_id = msg_id
+        await s.commit()
+
+async def append_summary_segment(cid: int, from_msg_id: int, upto_msg_id: int, content: str) -> int:
+    async with db.async_session() as s:
+        conv = await s.get(Conversation, cid, with_for_update=True)
+        if conv is None: raise ValueError("conversation not found")
+        if upto_msg_id < from_msg_id or from_msg_id <= (conv.summary_upto_msg_id or 0):
+            raise ValueError("summary segment overlaps existing coverage")
+        current = (await s.execute(select(func.max(ConversationSummary.seq)).where(
+            ConversationSummary.conversation_id == cid))).scalar_one() or 0
+        seq = current + 1
+        rows = (await s.execute(select(ConversationSummary.content).where(
+            ConversationSummary.conversation_id == cid).order_by(
+            ConversationSummary.seq.desc()).limit(max(settings.summary_inject_segments - 1, 0)))).scalars().all()
+        s.add(ConversationSummary(conversation_id=cid, seq=seq, from_msg_id=from_msg_id,
+                                  upto_msg_id=upto_msg_id, content=content))
+        conv.summary = "\n".join([*reversed(rows), content])
+        conv.summary_upto_msg_id = upto_msg_id
+        await s.commit()
+        return seq
+
+async def list_summary_segments(cid: int, limit: int | None = None) -> list[str]:
+    async with db.async_session() as s:
+        stmt = select(ConversationSummary.content).where(
+            ConversationSummary.conversation_id == cid).order_by(ConversationSummary.seq.desc())
+        if limit is not None: stmt = stmt.limit(limit)
+        return list(reversed((await s.execute(stmt)).scalars().all()))
+
+
+async def list_conversations(user_id: str, limit: int = 50) -> list[dict]:
+    async with db.async_session() as s:
+        last_id = (select(func.max(Message.id)).where(
+            Message.conversation_id == Conversation.id).correlate(Conversation).scalar_subquery())
+        convs = list((await s.execute(select(Conversation).where(
+            Conversation.user_id == user_id).order_by(last_id.desc(),
+                Conversation.id.desc()).limit(limit))).scalars())
+        items = []
+        for conv in convs:
+            last = (await s.execute(select(Message.content).where(
+                Message.conversation_id == conv.id, Message.role == "user")
+                .order_by(Message.id.desc()).limit(1))).scalar_one_or_none()
+            items.append({"id": conv.id, "preview": (last or "新对话")[:60],
+                          "has_summary": bool(conv.summary)})
+        return items

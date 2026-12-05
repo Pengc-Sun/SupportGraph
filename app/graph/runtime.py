@@ -7,6 +7,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from app.config import settings
 from app.db import repository
+from app.core import budget, memory, summarizer
 from app.graph.build import build_graph
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,10 @@ async def init_graph() -> None:
     checkpointer = await _cm.__aenter__()
     await checkpointer.setup()
     _graph = build_graph(checkpointer=checkpointer)
+    estimate = budget.compute()
+    logger.info("context budget %s", budget.describe(estimate))
+    if not estimate.healthy:
+        logger.warning("context budget cannot fit one estimated turn")
     logger.info("ch06 图已编译,checkpointer=%s", settings.checkpointer_db_path)
 
 
@@ -52,18 +57,22 @@ def get_graph():
     return _graph
 
 
-async def _ensure_conversation(user_id: str, conversation_id: int | None) -> int:
+async def _ensure_conversation(user_id: str, conversation_id: int | None) -> tuple[int, str, int, int]:
     if conversation_id is None:
-        return await repository.create_conversation(user_id)
-    if await repository.get_conversation(conversation_id) is None:
+        return await repository.create_conversation(user_id), "", 0, 0
+    conv = await repository.get_conversation(conversation_id)
+    if conv is None:
         raise ConversationNotFound(conversation_id)
-    return conversation_id
+    return conversation_id, conv.summary or "", conv.summary_upto_msg_id or 0, conv.layer1_from_msg_id or 0
 
 
-def _graph_input(user_id: str, message: str, cid: int) -> dict:
+def _graph_input(user_id: str, message: str, cid: int, msg_id: int = 0,
+                 summary: str = "", upto: int = 0, layer1_from: int = 0) -> dict:
     # checkpointer 持久化普通字段,每轮显式重置,避免上一轮的 answer/trace 等泄漏到本轮
-    return {"messages": [HumanMessage(message)], "user_id": user_id,
+    return {"messages": [HumanMessage(message, id=f"db-{msg_id}" if msg_id else None)], "user_id": user_id,
             "conversation_id": cid,
+            "summary": summary, "summary_upto_msg_id": upto,
+            "layer1_from_msg_id": layer1_from,
             "resolved_query": "", "intent_confidence": 0.0, "order_id": "", "order_data": {},
             "answer": "", "evidence": "", "citations": [], "evidence_strong": False,
             "suggested_actions": [], "steps": 0, "tokens_used": 0,
@@ -72,10 +81,13 @@ def _graph_input(user_id: str, message: str, cid: int) -> dict:
 
 async def run_turn(user_id, message, conversation_id) -> dict:
     """非流式:落 user 消息 → ainvoke → 返回终态(供 /api/agent、eval)。"""
-    cid = await _ensure_conversation(user_id, conversation_id)
-    await repository.append_message(cid, "user", content=message)
+    cid, summary, upto, layer1 = await _ensure_conversation(user_id, conversation_id)
+    msg_id = await repository.append_message(cid, "user", content=message)
     config = {"configurable": {"thread_id": str(cid)}}
-    final = await get_graph().ainvoke(_graph_input(user_id, message, cid), config)
+    final = await get_graph().ainvoke(_graph_input(user_id, message, cid, msg_id, summary, upto, layer1), config)
+    if not _interrupt_orders(final):
+        await settle_layers(cid, final, upto, layer1)
+        await summarizer.maybe_schedule_summary(cid)
     return {"conversation_id": cid, "state": final, "interrupt": _interrupt_orders(final)}
 
 
@@ -116,10 +128,15 @@ async def _stream_events(cid: int, stream_source) -> AsyncIterator[dict]:
 
 
 async def stream_turn(user_id, message, conversation_id) -> AsyncIterator[dict]:
-    cid = await _ensure_conversation(user_id, conversation_id)
-    await repository.append_message(cid, "user", content=message)
-    async for ev in _stream_events(cid, _graph_input(user_id, message, cid)):
+    cid, summary, upto, layer1 = await _ensure_conversation(user_id, conversation_id)
+    msg_id = await repository.append_message(cid, "user", content=message)
+    completed = False
+    async for ev in _stream_events(cid, _graph_input(user_id, message, cid, msg_id, summary, upto, layer1)):
+        completed = ev.get("type") == "done"
         yield ev
+    if completed:
+        await settle_layers(cid, None, upto, layer1)
+        await summarizer.maybe_schedule_summary(cid)
 
 
 async def _check_pending_order(conversation_id: int, resume_value: str) -> None:
@@ -135,8 +152,15 @@ async def stream_resume(conversation_id: int, resume_value) -> AsyncIterator[dic
     if await repository.get_conversation(conversation_id) is None:
         raise ConversationNotFound(conversation_id)
     await _check_pending_order(conversation_id, resume_value)
+    completed = False
     async for ev in _stream_events(conversation_id, Command(resume=resume_value)):
+        completed = ev.get("type") == "done"
         yield ev
+    if completed:
+        conv = await repository.get_conversation(conversation_id)
+        await settle_layers(conversation_id, None, getattr(conv, "summary_upto_msg_id", None) or 0,
+                            getattr(conv, "layer1_from_msg_id", None) or 0)
+        await summarizer.maybe_schedule_summary(conversation_id)
 
 def _interrupt_orders(state: dict):
     intr = state.get("__interrupt__")
@@ -152,5 +176,28 @@ async def resume_turn(conversation_id: int, resume_value) -> dict:
     config = {"configurable": {"thread_id": str(conversation_id)}}
     await _check_pending_order(conversation_id, resume_value)
     final = await get_graph().ainvoke(Command(resume=resume_value), config)
+    if not _interrupt_orders(final):
+        conv = await repository.get_conversation(conversation_id)
+        await settle_layers(conversation_id, final, getattr(conv, "summary_upto_msg_id", None) or 0,
+                            getattr(conv, "layer1_from_msg_id", None) or 0)
+        await summarizer.maybe_schedule_summary(conversation_id)
     return {"conversation_id": conversation_id, "state": final,
             "interrupt": _interrupt_orders(final)}
+
+
+async def settle_layers(cid: int, state: dict | None, summary_upto: int,
+                        layer1_from: int) -> None:
+    try:
+        if state is None:
+            snap = await get_graph().aget_state({"configurable": {"thread_id": str(cid)}})
+            state = snap.values
+        messages = state.get("messages", [])
+        allowance = budget.compute().sliding * settings.layer1_ratio
+        _, layer1_used = memory.layer_tokens(messages, summary_upto, layer1_from)
+        if layer1_used > allowance:
+            boundary = memory.next_layer1_from(messages, summary_upto, int(allowance))
+            if boundary > layer1_from:
+                await repository.update_layer1_from(cid, boundary)
+                logger.info("层1 降级 conv=%s from=%s to=%s tokens=%s", cid, layer1_from, boundary, layer1_used)
+    except Exception:
+        logger.exception("层1 降级失败 conv=%s", cid)

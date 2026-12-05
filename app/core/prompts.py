@@ -1,5 +1,11 @@
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 
+SUMMARY_SYSTEM = """你是客服对话摘要器。只提炼本次新对话中明确出现的事实、订单号、客服答复和用户明确提出的诉求。旧摘要仅作理解背景，不复述、不合并。寒暄闲聊不留；一个字也不要编造。不要推断原文未说明的状态；尤其不要写「用户未回复」「尚未提供」「工单未提交」「诉求未解决」等未由对话明确说出的结论。只写原文中肯定出现的事实。摘要长度以几十到一两百字为宜。严格输出 JSON：{{"summary": "string"}}。"""
+SUMMARY_PROMPT = ChatPromptTemplate.from_messages([
+    ("system", SUMMARY_SYSTEM),
+    ("human", "旧摘要(只作背景):\n{old_summary}\n\n本次新对话:\n{dialog}"),
+])
+
 CUSTOMER_SERVICE_SYSTEM = """你是「知行客服」电商平台的智能客服「知行」。
 
 ## 角色

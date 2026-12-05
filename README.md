@@ -116,10 +116,22 @@ uv run python -m scripts.eval_expand
 
 ch06 将意图扩为八类与五个流程出口；退款/售后先查询订单，再扩写检索政策，证据足够才由 Agent 判断能否申请退款。缺订单号时，聊天页显示可点选订单卡；点选后从原会话继续。退款按钮打开固定原因下拉表单。部署已有数据库前执行 `sql/ch06-ticket-type.sql`，为 `tickets.ticket_type` 增加「退款」。政策检索需配置 `EMBED_API_KEY` 与 `RERANK_API_KEY` 并建立知识集合；缺少时验收明确标为 pending。
 
+### Ch07 三层会话上下文
+
+```bash
+docker exec -i mewhelp-mysql mysql --default-character-set=utf8mb4 -uroot -proot mewhelp < sql/ch07-ddl.sql
+docker exec -i mewhelp-mysql mysql --default-character-set=utf8mb4 -uroot -proot mewhelp < sql/ch07-layers.sql
+make eval-ch07  # 真实摘要模型的 3 个标注样例
+uv run python -m scripts.smoke_ch07_long --mode demo --turns 25
+uv run python -m scripts.smoke_ch07_long --mode default --turns 20
+```
+
+最近轮次保留原文，中间轮次保留用户原话并压短客服答复与工具结果，更早轮次在后台追加分段摘要。预算由模型窗口倒推；`MODEL_CONTEXT_WINDOW` 可覆盖内置窗口估值。聊天页左侧可切换历史会话；`model_ctx`、`history_ctx` 日志用于检查实际模型上下文。当前身份由浏览器本地生成的 `user_id` 标识，正式多用户部署需接入认证，避免知道其他用户 ID 的人读取会话。
+
 ## 测试
 
 ```bash
-make test    # uv run pytest,313 passed(需 Docker MySQL 运行中)
+make test    # uv run pytest(需 Docker MySQL 运行中)
 ```
 
 DB 测试连 `mewhelp_test` 库;Milvus 测试用 Standalone 唯一临时集合 + teardown;嵌入/重排/LLM 全 mock,真实链路留冒烟与评估。确定性代码走 TDD,纯 Prompt/数据任务走标注样例验证,前端走浏览器实测。
@@ -128,18 +140,18 @@ DB 测试连 `mewhelp_test` 库;Milvus 测试用 Standalone 唯一临时集合 +
 
 ```
 app/
-  api/        chat / agent / extract / kb / jobs / admin / rageval 路由
-  core/       llm 工厂 / prompts / retrieval / rerank / query_understanding / selfcheck / intent / jobs / chunking
-  graph/      ch05 混合图:state / nodes(十节点)/ routing / build / runtime(checkpointer 生命周期)
+  api/        chat / agent / conversations / extract / kb / jobs / admin / rageval 路由
+  core/       llm 工厂 / prompts / memory / budget / summarizer / retrieval / rerank / intent
+  graph/      混合图:state / nodes / routing / build / runtime(checkpointer 生命周期)
   db/         models / repository / base(async engine)
   kb/         milvus_client / dualwrite / dedup / documents / sources / mining
   static/     index / admin / kb / rageval 页 + acceptance.css/js + admin.js
   tools/      业务工具 + 基础设施
 data/kb/      知识库 Markdown(含易混型号族规格手册)
-sql/          ch02/ch03/ch04 权威 DDL + 种子
+sql/          ch02/ch03/ch04/ch07 DDL + 种子
 scripts/      建库/向量化/挖知识/各章评估/冒烟/演示
-tests/        313 单测 + 评估集 data/eval_ch04.jsonl(300 题)
-dev-notes/    逐章开发留痕(ch01–ch05)
+tests/        单测 + 评估集 data/eval_ch04.jsonl(300 题)
+dev-notes/    逐章开发留痕
 ```
 
 ## 配置说明
@@ -149,10 +161,11 @@ dev-notes/    逐章开发留痕(ch01–ch05)
 - `CHAT_BASE_URL` / `CHAT_MODEL` / `CHAT_API_KEY`:DeepSeek 官方,模型名写上游真名(`deepseek-flash`)
 - `EMBED_API_KEY` / `RERANK_API_KEY`:硅基流动,嵌入/重排;BASE_URL 有内置默认
 - `DATABASE_URL` / `TEST_DATABASE_URL`:MySQL(`mewhelp` / `mewhelp_test`)
-- `TOKEN_BUDGET`:多轮上下文 token 预算
+- `MODEL_CONTEXT_WINDOW` / `CONTEXT_BUDGET_TURNS`:ch07 窗口预算
+- `SUMMARY_MODEL` / `SUMMARY_BASE_URL` / `SUMMARY_API_KEY`:可选的独立摘要上游
 
 > 内部基础设施标识(数据库名 `mewhelp`、容器/卷 `mewhelp-*`、localStorage 键)为环境绑定标识,与产品品牌名「知行客服」分离,改名不影响运行。
 
 ## 开发留痕
 
-逐章设计决策、Ruling、验收进展见 [`dev-notes/`](dev-notes/)(ch01–ch05)。ch03/ch04 的真实上游建库与评估验收待嵌入/重排 key 配齐后跑通。
+逐章设计决策、Ruling、验收进展见 [`dev-notes/`](dev-notes/)。ch03/ch04/ch06 的真实政策验收待嵌入/重排 key 配齐后跑通。

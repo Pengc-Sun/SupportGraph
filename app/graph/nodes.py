@@ -5,7 +5,7 @@ from app.core.prompts import REFUND_JUDGE_HINT
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from app.config import settings
-from app.core import coref
+from app.core import coref, memory
 from app.core import intent as intent_mod
 from app.core import query_understanding, retrieval, selfcheck
 from app.core.llm import get_chat_model
@@ -123,13 +123,45 @@ _KNOWLEDGE_EVIDENCE_HINT = (
 
 
 def _agent_messages(state) -> list:
-    """system(有证据就拼,知识路/退款路通用;退款路再拼 order_data + 判定指令) + 跨轮历史。"""
-    sys = AGENT_SYSTEM
+    """Stable system prefix, layered history, then mutable turn context."""
+    window = memory.build_window(state.get("messages", []),
+                                 state.get("summary_upto_msg_id"),
+                                 state.get("layer1_from_msg_id"))
+    turn_ctx = _turn_context(state)
+    result = [SystemMessage(AGENT_SYSTEM), *_with_turn_context(window, turn_ctx)]
+    _log_model_context(state, result)
+    return result
+
+
+def _turn_context(state) -> str:
+    parts = []
+    summary = memory.summary_system(state.get("summary"))
+    if summary:
+        parts.append(summary.content)
     if state.get("evidence"):
-        sys = sys + _KNOWLEDGE_EVIDENCE_HINT + state["evidence"]
+        parts.append(_KNOWLEDGE_EVIDENCE_HINT + state["evidence"])
     if state.get("route") == "refund_flow":
-        sys = sys + REFUND_JUDGE_HINT + json.dumps(state.get("order_data", {}), ensure_ascii=False)
-    return [SystemMessage(sys), *state.get("messages", [])]
+        parts.append(REFUND_JUDGE_HINT + json.dumps(state.get("order_data", {}), ensure_ascii=False))
+    return "\n\n".join(parts)
+
+
+def _with_turn_context(window, turn_ctx: str) -> list:
+    if not turn_ctx:
+        return list(window)
+    result = list(window)
+    for i in range(len(result) - 1, -1, -1):
+        if isinstance(result[i], HumanMessage):
+            result.insert(i + 1, HumanMessage(content=turn_ctx))
+            return result
+    result.append(HumanMessage(content=turn_ctx))
+    return result
+
+
+def _log_model_context(state, msgs) -> None:
+    rows = [(m.type, str(m.content)[:40]) for m in msgs[1:]]
+    logger.info("model_ctx conv=%s summary=%s window=%s count=%s tokens=%s",
+                state.get("conversation_id"), state.get("summary", ""), rows,
+                len(msgs), memory.count_tokens(msgs))
 
 
 async def main_agent(state, config=None) -> dict:
@@ -209,14 +241,20 @@ async def log_node(state) -> dict:
 def _history_text(state, max_turns: int = 6) -> str:
     """把最近若干轮 human/ai 消息(不含本轮最后一条 human)压成紧凑文本,供 coref/意图读上下文。"""
     msgs = state.get("messages", [])
-    prior = msgs[:-1] if msgs else []
+    prior = msgs[:-1] if msgs and isinstance(msgs[-1], HumanMessage) else msgs
+    prior = memory.build_window(prior, state.get("summary_upto_msg_id"),
+                                state.get("layer1_from_msg_id"))
     lines = []
+    if state.get("summary"):
+        lines.append(memory.summary_line(state["summary"]))
     for m in [m for m in prior if isinstance(m, (HumanMessage, AIMessage))][-max_turns:]:
         role = "用户" if isinstance(m, HumanMessage) else "客服"
         text = m.content[:600] if isinstance(m.content, str) else ""
         if text:
             lines.append(f"{role}:{text}")
-    return "\n".join(lines)
+    result = "\n".join(lines)
+    logger.info("history_ctx conv=%s text=%s", state.get("conversation_id"), result)
+    return result
 
 
 import re

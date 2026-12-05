@@ -9,8 +9,8 @@ def test_agent_messages_injects_evidence_on_knowledge():
         {"route": "knowledge", "evidence": "[1] 退货: 7天",
          "messages": [HumanMessage("能退吗")]})
     assert isinstance(msgs[0], SystemMessage)
-    assert "[1] 退货: 7天" in msgs[0].content
-    assert "query_faq" in msgs[0].content  # 指示别再检索
+    assert "[1] 退货: 7天" in msgs[-1].content
+    assert "query_faq" in msgs[-1].content  # 指示别再检索
 
 
 def test_agent_messages_no_evidence_on_business():

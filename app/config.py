@@ -34,4 +34,25 @@ class Settings(BaseSettings):
     intent_mode: str = "accuracy"     # accuracy=只用大模型;cost=小模型判→低置信升级大模型(未实现)
     intent_conf_threshold: float = 0.6  # cost 模式升级阈值(种子)
 
+    # ch07 会话上下文预算
+    model_context_window: int = 0
+    context_budget_turns: int = 20
+    max_user_input_tokens: int = 2000
+    max_output_tokens: int = 10000
+    system_prompt_tokens: int = 700
+    evidence_tokens_per_chunk: int = 160
+    layer1_ratio: float = 0.7
+    layer2_reply_keep_chars: int = 60
+    layer2_tool_keep_tokens: int = 200
+    tool_result_max_tokens: int = 3000
+    agent_step_ai_tokens: int = 500
+    summary_inject_segments: int = 3
+    summary_tokens_per_segment: int = 250
+    budget_safety_margin: int = 1000
+    zh_chars_per_token: float = 1.2
+    context_window_max_tokens: int = 0
+    summary_model: str = ""
+    summary_base_url: str = ""
+    summary_api_key: str = ""
+
 settings = Settings()

@@ -21,6 +21,19 @@ class Conversation(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now()
     )
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary_upto_msg_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    layer1_from_msg_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+class ConversationSummary(Base):
+    __tablename__ = "conversation_summaries"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("conversations.id"))
+    seq: Mapped[int] = mapped_column(Integer)
+    from_msg_id: Mapped[int] = mapped_column(BigInteger)
+    upto_msg_id: Mapped[int] = mapped_column(BigInteger)
+    content: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 class Message(Base):
     __tablename__ = "messages"

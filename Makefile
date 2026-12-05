@@ -73,3 +73,7 @@ smoke-interrupt:
 .PHONY: eval-ch06
 eval-ch06:
 	uv run python -m scripts.eval_ch06
+
+.PHONY: eval-ch07
+eval-ch07:
+	uv run python -m scripts.eval_ch07

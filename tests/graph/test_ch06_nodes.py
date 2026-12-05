@@ -156,15 +156,15 @@ def test_agent_messages_injects_order_and_policy_on_refund():
         "messages": [HumanMessage("这单能退吗")]})
     sys = msgs[0]
     assert isinstance(sys, SystemMessage)
-    assert "7天无理由" in sys.content                        # 政策证据注入
-    assert "猫粮 5kg" in sys.content and "submit_refund" in sys.content  # 订单数据 + 判定指令
+    assert "7天无理由" in msgs[-1].content                    # 政策证据注入
+    assert "猫粮 5kg" in msgs[-1].content and "submit_refund" in msgs[-1].content  # 订单数据 + 判定指令
 
 
 def test_agent_messages_knowledge_path_still_injects_evidence():
     msgs = nodes._agent_messages({
         "route": "knowledge", "evidence": "[1] 运费: 满99包邮",
         "messages": [HumanMessage("运费多少")]})
-    assert "满99包邮" in msgs[0].content                     # 放宽条件后知识路不回归
+    assert "满99包邮" in msgs[-1].content                     # 放宽条件后知识路不回归
 
 @pytest.mark.asyncio
 async def test_script_reply_by_intent():

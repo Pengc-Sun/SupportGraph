@@ -36,3 +36,28 @@ async def test_create_ticket_writes_and_flips_conversation_status(db_session_fac
         assert t.ticket_type == "售后" and t.status == "待处理"
         conv = await s.get(Conversation, cid)
         assert conv.status == "已转人工"          # 会话状态流转
+
+async def test_summary_segments_and_boundaries(db_session_factory, db_clean):
+    cid = await repo.create_conversation("u-summary")
+    a = await repo.append_message(cid, "user", content="订单1001")
+    b = await repo.append_message(cid, "assistant", content="已发货")
+    await repo.append_message(cid, "tool", content="内部结果")
+    assert await repo.count_messages_after(cid, a) == 2
+    assert [m.content for m in await repo.list_dialog_messages(cid)] == ["订单1001", "已发货"]
+    assert await repo.append_summary_segment(cid, a, b, "订单1001已发货") == 1
+    assert await repo.append_summary_segment(cid, b + 1, b + 1, "用户追问物流") == 2
+    assert await repo.list_summary_segments(cid, limit=1) == ["用户追问物流"]
+    await repo.update_layer1_from(cid, b)
+    conv = await repo.get_conversation(cid)
+    assert conv.summary_upto_msg_id == b + 1
+    assert conv.layer1_from_msg_id == b
+    assert conv.summary == "订单1001已发货\n用户追问物流"
+
+
+async def test_conversation_list_orders_by_latest_message(db_session_factory, db_clean):
+    first = await repo.create_conversation("owner")
+    second = await repo.create_conversation("owner")
+    await repo.append_message(second, "user", content="较早")
+    await repo.append_message(first, "user", content="最新")
+    assert [item["id"] for item in await repo.list_conversations("owner")] == [first, second]
+    assert await repo.list_conversations("other") == []
