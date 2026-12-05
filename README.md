@@ -1,6 +1,6 @@
 # 知行客服 — 电商智能客服系统
 
-一个按十天课程逐章演进的电商客服项目:从纯对话,到工具链,到知识库语义检索,再到混合检索 + 重排 + 可量化的 RAG 评估闭环,直至 LangGraph Workflow + Agent 混合架构。FastAPI + LangChain + LangGraph,模型上游直连(聊天走 DeepSeek 官方,嵌入/重排走硅基流动),前端零依赖原生 HTML/CSS/JS。
+一个按十天课程逐章演进的电商客服项目:从纯对话、工具链和知识库检索,演进到 LangGraph 混合架构、八类意图分流与三层会话上下文。FastAPI + LangChain + LangGraph,模型上游直连(聊天走 DeepSeek 官方,嵌入/重排走硅基流动),前端零依赖原生 HTML/CSS/JS。
 
 > 仓库名 `SupportGraph`,产品名 **知行客服**。聊天助手昵称「知行」。
 
@@ -13,6 +13,9 @@
 | Ch03 | 知识库 | Markdown 切块(标题/递归/句末重叠/表格按行)、双写 MySQL + Milvus、对话挖知识、语义检索、录入后台 |
 | Ch04 | 混合检索 + 评估 | Milvus Standalone dense + BM25 双向量、四策略检索(向量/BM25/混合 RRF/混合+重排)、query 理解改写、生成前自评闸、编号引用、300 题五桶评估、编造个案台账、裁判校准 |
 | Ch05 | Workflow + Agent 混合架构 | LangGraph 十节点混合图(七类意图 → 四出口分流)、知识路生成前证据闸(forced_rag 强制检索)、业务路 ReAct 多步工具链(步数封顶)、投诉路转人工/建工单两可选项、SQLite checkpointer 跨轮记忆、/api/chat 与 /api/agent 全量走图(ch02 旧两次调用编排已退役)|
+| Ch06 | 意图识别与对话管理 | 八类意图、指代消解、缺单选单暂停/恢复、退款政策证据判断和退款表单 |
+| Ch07 | 三层会话上下文 | 最近轮原文、中间轮规则压缩、远端分段摘要、模型窗口预算倒推与历史会话侧栏 |
+| Ch08 | 即插即用工具系统 | 设计与实施计划已完成,开发中 |
 
 ## 技术栈
 
@@ -20,7 +23,7 @@
 - **存储**:MySQL 8(业务/知识库/会话)、Milvus Standalone 2.5.4(向量 + BM25)
 - **上游**:DeepSeek(聊天/生成/裁判,OpenAI 兼容)、硅基流动 `BAAI/bge-m3`(嵌入)、`BAAI/bge-reranker-v2-m3`(重排)
 - **前端**:原生 HTML/CSS/JS,零依赖 markdown 渲染、纯 CSS/SVG 图表、SSE 流式
-- **工程**:uv 管理依赖、pytest(313 单测)、docker compose、Makefile 作业白名单
+- **工程**:uv 管理依赖、pytest(Ch07 合并后 358 项通过)、docker compose、Makefile 作业白名单
 
 ## 快速开始
 
@@ -77,6 +80,17 @@ make eval-retrieval # 语义召回标注样例(需 key + 建库)
 make eval-mining    # 挖知识标注样例
 ```
 
+### Ch04 混合检索 + RAG 评估(需 EMBED_API_KEY + RERANK_API_KEY)
+
+```bash
+make smoke-rag      # Milvus BM25 冒烟 + rerank 冒烟(rerank 需 key)
+make eval-check     # 评估集自检:300 题五桶、要点逐字、id 唯一(0 错)
+make eval-rag       # 四策略 × 五桶评估 → data/ch04/reports/rag_eval.{json,txt}(分钟级)
+make judge-check    # 裁判校准:台账已处置个案原样重放,量与人工一致率
+```
+
+评估报告在 `/rag-eval` 页可视化:检索 Recall@5 / MRR、证据覆盖度、答案覆盖度、忠实度、拒答率、编造个案台账(跨轮累计 + 处置状态 + 证据快照)。
+
 ### Ch05 Workflow + Agent 混合架构(LangGraph)
 
 ```bash
@@ -92,17 +106,6 @@ make eval-agent    # ch05 路由语义标注样例(knowledge 强制检索 / busi
   「转人工」「建工单」两按钮 → 点「建工单」弹出草稿表单(可改描述/类型)提交 `/api/actions/create-ticket` 真正落库。
 - **复杂问 ReAct 多步**:问「我手机尾号1001那个订单发货没?到哪了?」→ Agent 第1步 `query_order(1001)`
   第2步 `query_logistics(tracking_no=SF…,取自上一步返回)` 第3步收敛作答(`steps=3`,步数封顶 `max_agent_steps=6`)。
-
-### Ch04 混合检索 + RAG 评估(需 EMBED_API_KEY + RERANK_API_KEY)
-
-```bash
-make smoke-rag      # Milvus BM25 冒烟 + rerank 冒烟(rerank 需 key)
-make eval-check     # 评估集自检:300 题五桶、要点逐字、id 唯一(0 错)
-make eval-rag       # 四策略 × 五桶评估 → data/ch04/reports/rag_eval.{json,txt}(分钟级)
-make judge-check    # 裁判校准:台账已处置个案原样重放,量与人工一致率
-```
-
-评估报告在 `/rag-eval` 页可视化:检索 Recall@5 / MRR、证据覆盖度、答案覆盖度、忠实度、拒答率、编造个案台账(跨轮累计 + 处置状态 + 证据快照)。
 
 ### Ch06 意图识别与对话管理
 
