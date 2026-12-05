@@ -281,3 +281,10 @@ async def retrieve_policy(state) -> dict:
     evidence = "\n".join(f"[{c['n']}] {c['question']}: {c['answer']}" for c in citations)
     return {"evidence_strong": True, "evidence": evidence, "citations": citations,
             "trace": {"retrieve_policy": {"queries": queries, "hits": len(ranked)}}}
+
+from app.core.prompts import SCRIPT_REPLY_CHITCHAT, SCRIPT_REPLY_OTHER
+async def script_reply(state) -> dict:
+    """闲聊/其他 兜底话术(零模型):按 intent 分文案——闲聊把话题引回产品,其他请用户说具体些。
+    分流后立即命中、不进 Agent。(与 ch05 知识路证据弱的 fallback_reply 是两码事,勿混。)"""
+    text = SCRIPT_REPLY_OTHER if state.get("intent") == "其他" else SCRIPT_REPLY_CHITCHAT
+    return {"answer": text, "trace": {"route": "fallback_script"}}
