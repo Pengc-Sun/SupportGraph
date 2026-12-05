@@ -64,3 +64,8 @@ judge-check:
 
 eval-ch05:  ## ch05 五验收端到端评估(直连图 runtime,需 MySQL)
 	PYTHONPATH=. uv run python -m scripts.eval_ch05
+
+
+.PHONY: smoke-interrupt
+smoke-interrupt:
+	uv run python -m scripts.smoke_interrupt
