@@ -46,16 +46,16 @@ async def test_coref_passthrough():
 @pytest.mark.asyncio
 async def test_classify_intent_writes_route(monkeypatch):
     """Ruling 5: classify_intent 必须把 route 写进 State,供 Task 8 证据注入读取。"""
-    monkeypatch.setattr(nodes.intent_mod, "classify", _aval("退款退货"))
+    monkeypatch.setattr(nodes.intent_mod, "classify", _aval({"intent": "退款退货", "confidence": 0.8}))
     out = await nodes.classify_intent({"messages": [HumanMessage("我要退货")]})
     assert out["intent"] == "退款退货"
-    assert out["route"] == "knowledge"
+    assert out["route"] == "refund_flow"
     assert out["trace"]["intent"] == "退款退货"
 
 
 @pytest.mark.asyncio
 async def test_classify_intent_unknown_label_defaults_business(monkeypatch):
-    monkeypatch.setattr(nodes.intent_mod, "classify", _aval("未知"))
+    monkeypatch.setattr(nodes.intent_mod, "classify", _aval({"intent": "未知", "confidence": 0.0}))
     out = await nodes.classify_intent({"messages": [HumanMessage("随便说点什么")]})
     assert out["route"] == "business"
 
