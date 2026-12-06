@@ -1,4 +1,4 @@
-.PHONY: dev test eval eval-agent seed kb-build kb-vectorize kb-mine eval-retrieval seed-conv eval-mining kb-preview kb-reset milvus-up milvus-down smoke-rag eval-rag eval-check judge-check eval-ch05 mcp-up mcp-down
+.PHONY: dev test eval eval-agent seed kb-build kb-vectorize kb-mine eval-retrieval seed-conv eval-mining kb-preview kb-reset milvus-up milvus-down smoke-rag eval-rag eval-check judge-check eval-ch05 mcp-up mcp-down eval-ch08
 
 dev:
 	./scripts/dev.sh
@@ -100,3 +100,6 @@ mcp-down:
 	  rm -f data/mcp-$$name.pid; \
 	done
 	@echo "MCP servers stopped"
+
+eval-ch08:
+	uv run python -m scripts.eval_ch08
