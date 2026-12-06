@@ -70,16 +70,15 @@ def get_builtin_spec(name: str) -> ToolSpec | None:
     return _BUILTIN.get(name)
 
 
-# Compatibility until the unified engine replaces the previous executor.
-NO_RETRY = {"create_ticket", "submit_refund"}
-INJECT_CONVERSATION = {"create_ticket"}
-TOOL_TIMEOUTS = {"query_faq": 30.0}
+async def get_all_specs() -> list[ToolSpec]:
+    """Return current built-in and MCP tools, keeping the built-in on conflicts."""
+    from app.tools import mcp_client
 
-
-def get_all_tools() -> list[BaseTool]:
-    return [spec.tool for spec in builtin_specs()]
-
-
-def get_tool(name: str) -> BaseTool | None:
-    spec = get_builtin_spec(name)
-    return spec.tool if spec else None
+    merged = {spec.name: spec for spec in builtin_specs()}
+    for spec in await mcp_client.fetch_mcp_specs():
+        if spec.name in merged:
+            logger.warning("MCP 工具与已注册工具重名，丢弃 name=%s server=%s",
+                           spec.name, spec.mcp_server)
+            continue
+        merged[spec.name] = spec
+    return list(merged.values())

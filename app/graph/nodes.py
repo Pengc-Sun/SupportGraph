@@ -14,8 +14,7 @@ from app.core.prompts import (
 )
 from app.db import repository
 from app.graph.routing import INTENT_TO_ROUTE
-from app.tools.infra import execute_tool_call
-from app.tools.registry import get_all_tools
+from app.tools import engine, registry
 
 logger = logging.getLogger(__name__)
 
@@ -166,7 +165,7 @@ def _log_model_context(state, msgs) -> None:
 
 async def main_agent(state, config=None) -> dict:
     """ReAct 推理步:调模型(带工具),累加 steps 与 token 消耗。"""
-    tools = get_all_tools()
+    tools = [spec.tool for spec in await registry.get_all_specs()]
     if state.get("route") != "refund_flow":
         tools = [t for t in tools if t.name != "submit_refund"]
     model = get_chat_model(streaming=True).bind_tools(tools)
@@ -181,6 +180,7 @@ async def agent_tools(state) -> dict:
     """ReAct 行动步:执行工具并回灌结果。create_ticket 拦截为『提议』——不写库,
     转成前端可选项,并回一条合成 ToolMessage 让模型收敛(真正写库在按钮端点)。"""
     last = state["messages"][-1]
+    specs = {spec.name: spec for spec in await registry.get_all_specs()}
     tool_msgs = []
     actions = list(state.get("suggested_actions", []))
     for tc in last.tool_calls:
@@ -204,7 +204,7 @@ async def agent_tools(state) -> dict:
                 content="已把『提交退款工单』选项交给用户确认。请用一句话说明这一单可以退款并停止,不要再调用任何工具。",
                 tool_call_id=tc["id"], name="submit_refund"))
         else:
-            run = await execute_tool_call(tc, state.get("conversation_id", 0))
+            run = await engine.execute_tool_call(tc, state.get("conversation_id", 0), specs)
             tool_msgs.append(run.tool_message)
     out = {"messages": tool_msgs}
     if actions:

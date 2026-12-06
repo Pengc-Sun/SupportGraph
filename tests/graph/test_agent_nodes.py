@@ -30,6 +30,9 @@ async def test_agent_llm_accumulates_steps_and_tokens(monkeypatch):
             return ai
 
     monkeypatch.setattr(nodes, "get_chat_model", lambda **k: FakeModel())
+    async def fake_specs():
+        return []
+    monkeypatch.setattr(nodes.registry, "get_all_specs", fake_specs)
     out = await nodes.main_agent({"messages": [HumanMessage("hi")], "steps": 1, "tokens_used": 100})
     assert out["steps"] == 2
     assert out["tokens_used"] == 115
@@ -38,14 +41,17 @@ async def test_agent_llm_accumulates_steps_and_tokens(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_agent_tools_executes_normal_tool(monkeypatch):
-    from app.tools.infra import ToolRun
+    from app.tools.engine import ToolRun
     from langchain_core.messages import ToolMessage
 
-    async def fake_exec(tc, cid):
-        return ToolRun(tool_call_id=tc["id"], name=tc["name"], ok=True,
+    async def fake_exec(tc, cid, specs):
+        return ToolRun(tool_call_id=tc["id"], name=tc["name"], ok=True, status="成功",
                        tool_message=ToolMessage(content='{"status":"已发货"}', tool_call_id=tc["id"], name=tc["name"]))
 
-    monkeypatch.setattr(nodes, "execute_tool_call", fake_exec)
+    async def fake_specs():
+        return []
+    monkeypatch.setattr(nodes.registry, "get_all_specs", fake_specs)
+    monkeypatch.setattr(nodes.engine, "execute_tool_call", fake_exec)
     ai = AIMessage("", tool_calls=[{"name": "query_logistics", "args": {"order_id": "1001"}, "id": "t1"}])
     out = await nodes.agent_tools({"messages": [ai], "conversation_id": 5})
     assert out["messages"][0].name == "query_logistics"
@@ -54,10 +60,13 @@ async def test_agent_tools_executes_normal_tool(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_agent_tools_intercepts_create_ticket(monkeypatch):
-    async def fake_exec(tc, cid):
+    async def fake_exec(tc, cid, specs):
         raise AssertionError("create_ticket 不应被执行(应拦截为提议)")
 
-    monkeypatch.setattr(nodes, "execute_tool_call", fake_exec)
+    async def fake_specs():
+        return []
+    monkeypatch.setattr(nodes.registry, "get_all_specs", fake_specs)
+    monkeypatch.setattr(nodes.engine, "execute_tool_call", fake_exec)
     ai = AIMessage("", tool_calls=[{"name": "create_ticket",
                     "args": {"description": "屏幕碎了", "ticket_type": "售后"}, "id": "t9"}])
     out = await nodes.agent_tools({"messages": [ai], "conversation_id": 5})

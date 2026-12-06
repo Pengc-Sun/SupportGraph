@@ -57,6 +57,11 @@ def _summarize(content: str) -> str:
 def _format_content(spec: ToolSpec, result) -> str:
     """结果格式化:MCP 工具常返回 JSON 文本,先解回 dict;format_result 钩子挑字段/枚举翻人话;
     统一 ensure_ascii=False 序列化(中文不转义)。"""
+    if isinstance(result, list) and result and all(isinstance(block, dict) for block in result):
+        # langchain-mcp-adapters returns content blocks with random ids per call.
+        texts = [block.get("text") for block in result if block.get("type") == "text"]
+        if len(texts) == 1 and len(result) == 1:
+            result = texts[0]
     if isinstance(result, str):
         try:
             result = json.loads(result)

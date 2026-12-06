@@ -138,7 +138,10 @@ from langchain_core.messages import SystemMessage
 
 
 @pytest.mark.asyncio
-async def test_agent_tools_intercepts_submit_refund():
+async def test_agent_tools_intercepts_submit_refund(monkeypatch):
+    async def fake_specs():
+        return []
+    monkeypatch.setattr(nodes.registry, "get_all_specs", fake_specs)
     ai = AIMessage(content="", tool_calls=[
         {"id": "r1", "name": "submit_refund", "args": {"order_id": "1001", "reason": None}}])
     out = await nodes.agent_tools({"messages": [ai], "route": "refund_flow", "order_id": "1001", "evidence_strong": True})

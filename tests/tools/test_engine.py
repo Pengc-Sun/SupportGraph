@@ -119,6 +119,19 @@ async def test_format_result_hook_translates_enum(audits):
     assert audits[-1]["tool_source"] == "mcp"
 
 
+async def test_mcp_content_block_is_decoded_before_formatting(audits):
+    async def ok(_):
+        return [{"type": "text", "text": '{"tracking_no":"SF1","status_code":"IN_TRANSIT"}',
+                 "id": "random-content-id"}]
+    spec = _spec("query_logistics", source="mcp", tool=_tool(ok, "query_logistics"),
+                 schema={"type": "object", "properties": {"tracking_no": {"type": "string"}},
+                         "required": ["tracking_no"]},
+                 fmt=lambda data: {"status": {"IN_TRANSIT": "运输中"}[data["status_code"]]})
+    run = await engine.execute_tool_call({"name": "query_logistics", "args": {"tracking_no": "SF1"}, "id": "c1"},
+                                         1, {"query_logistics": spec})
+    assert run.ok and run.tool_message.content == '{"status": "运输中"}'
+
+
 async def test_audit_failure_never_blocks_execution(monkeypatch):
     async def audit_boom(*a, **kw):
         raise RuntimeError("审计库挂了")
