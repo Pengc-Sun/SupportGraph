@@ -1,4 +1,7 @@
-.PHONY: dev test eval eval-agent seed kb-build kb-vectorize kb-mine eval-retrieval seed-conv eval-mining kb-preview kb-reset milvus-up milvus-down smoke-rag eval-rag eval-check judge-check eval-ch05 mcp-up mcp-down eval-ch08 langfuse-up langfuse-down flywheel flywheel-samples eval-flywheel
+.PHONY: dev test eval eval-agent seed kb-build kb-vectorize kb-mine eval-retrieval seed-conv eval-mining kb-preview kb-reset milvus-up milvus-down smoke-rag eval-rag eval-check judge-check eval-ch05 mcp-up mcp-down eval-ch08 langfuse-up langfuse-down flywheel flywheel-samples eval-flywheel cost-report
+
+cost-report:  ## ch09 按意图统计 Langfuse token 花销（DAYS=窗口天数）
+	PYTHONPATH=. uv run python scripts/cost_by_intent.py --days $(or $(DAYS),7)
 
 eval-flywheel:  ## ch09 定期评估并记录趋势（TRIGGER=手动|定时）
 	PYTHONPATH=. uv run python scripts/eval_flywheel.py --triggered-by $(or $(TRIGGER),手动)

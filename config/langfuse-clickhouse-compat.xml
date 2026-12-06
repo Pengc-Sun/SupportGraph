@@ -1,0 +1,7 @@
+<clickhouse>
+  <profiles>
+    <default>
+      <input_format_read_datetime_number_as_raw_value>1</input_format_read_datetime_number_as_raw_value>
+    </default>
+  </profiles>
+</clickhouse>

@@ -102,6 +102,8 @@ services:
     volumes:
       - langfuse_clickhouse_data:/var/lib/clickhouse
       - langfuse_clickhouse_logs:/var/log/clickhouse-server
+      # Langfuse v3 sends DateTime64 values as raw milliseconds; ClickHouse 26.8+ changed the default.
+      - ./config/langfuse-clickhouse-compat.xml:/etc/clickhouse-server/users.d/99-langfuse-compat.xml:ro
     ports:
       - 127.0.0.1:8123:8123
       - 127.0.0.1:19000:9000
