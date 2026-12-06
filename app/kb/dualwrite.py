@@ -26,7 +26,8 @@ def _batches(items: list, size: int):
         yield items[i:i + size]
 
 
-async def vectorize_pending(client, batch_size: int = 64, collection: str = "knowledge") -> int:
+async def vectorize_pending(client=None, batch_size: int = 64,
+                            collection: str = milvus_client.COLLECTION) -> int:
     """幂等可重跑:取 pending → 拼 category+questions+answer → 嵌入 + BM25 text → Milvus upsert(PK=id)
     → 回填 vector_id、status=done。崩在任意批,重跑只捡剩余 pending(Milvus 按 id upsert 无重)。"""
     pending = await repository.list_pending_chunks()
@@ -46,10 +47,19 @@ async def vectorize_pending(client, batch_size: int = 64, collection: str = "kno
              "category": r.category or ""}
             for r, v, t in zip(batch, vectors, texts)
         ]
-        milvus_client.upsert_vectors(client, rows, collection=collection)
+        def upsert(rows=rows):
+            active_client = client or milvus_client.get_client()
+            milvus_client.ensure_collection(active_client, collection=collection)
+            milvus_client.upsert_vectors(active_client, rows, collection=collection)
+
+        await milvus_client.acall(upsert)
         for r in batch:
             await repository.mark_chunk_vectorized(r.id, str(r.id))
         done += len(batch)
     if done:
-        milvus_client.flush(client, collection=collection)  # 刷盘,数据方可被 BM25 检索
+        def flush():
+            active_client = client or milvus_client.get_client()
+            milvus_client.flush(active_client, collection=collection)
+
+        await milvus_client.acall(flush)  # 刷盘后 BM25 才能命中
     return done

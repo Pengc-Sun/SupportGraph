@@ -91,10 +91,8 @@ async def retrieve_knowledge(state) -> dict:
     query_raw = _user_text(state)
     u = await query_understanding.understand(query_raw)
     query = u["standard"]
-    bm25_text = query + (" " + " ".join(u["expanded"]) if u["expanded"] else "")
     try:
-        hits = await retrieval.search_knowledge(
-            query, strategy="hybrid_rerank", bm25_text=bm25_text)
+        hits = await retrieval.search_knowledge(query, strategy="hybrid_rerank")
     except Exception:
         logger.warning("知识检索暂不可用，执行证据不足兜底", exc_info=True)
         hits = []

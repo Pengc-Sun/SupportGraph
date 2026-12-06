@@ -20,7 +20,8 @@ def retrieval_stub(monkeypatch):
     monkeypatch.setattr(nodes.query_understanding, "understand", understand)
 
     def set_hits(hits):
-        async def search(*args, **kwargs):
+        async def search(query, strategy):
+            assert strategy == "hybrid_rerank"
             return hits
 
         monkeypatch.setattr(nodes.retrieval, "search_knowledge", search)

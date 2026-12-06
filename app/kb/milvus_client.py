@@ -1,3 +1,7 @@
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+
 from pymilvus import (
     AnnSearchRequest, DataType, Function, FunctionType, MilvusClient, RRFRanker,
 )
@@ -9,6 +13,13 @@ DIM = 1024
 
 _CLIENT: MilvusClient | None = None
 _ensured: set[str] = set()
+_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="milvus-write")
+
+
+async def acall(fn, *args, **kwargs):
+    """Run synchronous Milvus work off the event loop on one stable thread."""
+    return await asyncio.get_running_loop().run_in_executor(
+        _EXECUTOR, partial(fn, *args, **kwargs))
 
 _OUTPUT = ["question", "answer", "section_path", "content_type", "category"]
 
