@@ -6,6 +6,9 @@ from app.graph import nodes
 
 @pytest.mark.asyncio
 async def test_classify_intent_writes_confidence_and_route(monkeypatch):
+    tagged = []
+    monkeypatch.setattr(nodes, "tag_intent", lambda intent, confidence: tagged.append((intent, confidence)),
+                        raising=False)
     async def fake_classify(query, history=""):
         return {"intent": "退款退货", "confidence": 0.83}
     monkeypatch.setattr(nodes.intent_mod, "classify", fake_classify)
@@ -16,6 +19,7 @@ async def test_classify_intent_writes_confidence_and_route(monkeypatch):
     assert out["route"] == "refund_flow"                 # 退款退货 → refund_flow
     assert out["trace"]["route"] == "refund_flow"
     assert out["trace"]["intent_confidence"] == 0.83     # 不覆盖 confidence_check 的 confidence 键
+    assert tagged == [("退款退货", 0.83)]
 
 
 @pytest.mark.asyncio

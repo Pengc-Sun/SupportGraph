@@ -10,6 +10,7 @@ from app.core import coref, memory
 from app.core import intent as intent_mod
 from app.core import query_understanding, retrieval, selfcheck
 from app.core.llm import get_chat_model
+from app.core.observability import tag_intent
 from app.core.prompts import (
     AGENT_SYSTEM, CHITCHAT_REPLY_TEXT, COMPLAINT_REPLY_TEXT, FALLBACK_REPLY_TEXT,
 )
@@ -71,6 +72,7 @@ async def classify_intent(state) -> dict:
             and any(word in query for word in ("优惠", "促销", "折扣", "活动"))
             and not any(word in query for word in ("规则", "政策", "使用", "有效期"))):
         route = "business"  # Current promotions are live business data, not a policy FAQ.
+    tag_intent(intent, conf)
     return {"intent": intent, "intent_confidence": conf, "route": route,
             "trace": {"intent": intent, "intent_confidence": conf, "route": route}}
 

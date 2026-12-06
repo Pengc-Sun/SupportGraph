@@ -11,7 +11,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from app.config import settings
 from app.db import repository
 from app.core import budget, memory, summarizer
-from app.core.observability import attach_observability
+from app.core.observability import attach_observability, record_trace_intent, trace_turn
 from app.graph.build import build_graph
 
 logger = logging.getLogger(__name__)
@@ -99,14 +99,16 @@ async def run_turn(user_id, message, conversation_id) -> dict:
     msg_id = await repository.append_message(cid, "user", content=message)
     config = {"configurable": {"thread_id": str(cid)},
               "metadata": {"langfuse_session_id": str(cid)}}
-    final = await get_graph().ainvoke(_graph_input(user_id, message, cid, msg_id, summary, upto, layer1), config)
+    with trace_turn(cid) as span:
+        final = await get_graph().ainvoke(_graph_input(user_id, message, cid, msg_id, summary, upto, layer1), config)
+        record_trace_intent(span, final, cid)
     if not _interrupt_payload(final):
         await settle_layers(cid, final, upto, layer1)
         await summarizer.maybe_schedule_summary(cid)
     return {"conversation_id": cid, "state": final, "interrupt": _interrupt_payload(final)}
 
 
-async def _stream_events(cid: int, stream_source) -> AsyncIterator[dict]:
+async def _stream_graph_events(cid: int, stream_source) -> AsyncIterator[dict]:
     config = {"configurable": {"thread_id": str(cid)},
               "metadata": {"langfuse_session_id": str(cid)}}
     actions: list = []
@@ -145,6 +147,19 @@ async def _stream_events(cid: int, stream_source) -> AsyncIterator[dict]:
     if actions:
         yield {"type": "actions", "items": actions}
     yield {"type": "done", "conversation_id": cid}
+
+
+async def _stream_events(cid: int, stream_source) -> AsyncIterator[dict]:
+    with trace_turn(cid) as span:
+        async for event in _stream_graph_events(cid, stream_source):
+            yield event
+        if span is not None:
+            try:
+                snapshot = await get_graph().aget_state(
+                    {"configurable": {"thread_id": str(cid)}})
+                record_trace_intent(span, snapshot.values if snapshot else {}, cid)
+            except Exception:
+                logger.debug("Langfuse streamed intent update failed", exc_info=True)
 
 
 async def stream_turn(user_id, message, conversation_id) -> AsyncIterator[dict]:
@@ -210,7 +225,9 @@ async def resume_turn(conversation_id: int, resume_value) -> dict:
         config = {"configurable": {"thread_id": str(conversation_id)},
                   "metadata": {"langfuse_session_id": str(conversation_id)}}
         await _check_pending_resume(conversation_id, resume_value)
-        final = await get_graph().ainvoke(Command(resume=resume_value), config)
+        with trace_turn(conversation_id) as span:
+            final = await get_graph().ainvoke(Command(resume=resume_value), config)
+            record_trace_intent(span, final, conversation_id)
         if not _interrupt_payload(final):
             conv = await repository.get_conversation(conversation_id)
             await settle_layers(conversation_id, final, getattr(conv, "summary_upto_msg_id", None) or 0,

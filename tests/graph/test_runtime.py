@@ -1,6 +1,44 @@
 import pytest
+from contextlib import nullcontext
 
 from app.graph import runtime
+
+
+@pytest.mark.asyncio
+async def test_nonstream_turn_tags_the_trace_after_classifier_context_is_lost(monkeypatch):
+    tagged = []
+    class Span:
+        def update_trace(self, **attrs): tagged.append(attrs)
+    class Graph:
+        async def ainvoke(self, inp, config):
+            return {"intent": "物流", "intent_confidence": 0.93, "messages": []}
+    async def created(uid): return 991
+    async def appended(*args, **kwargs): return 1
+    monkeypatch.setattr(runtime.repository, "create_conversation", created)
+    monkeypatch.setattr(runtime.repository, "append_message", appended)
+    monkeypatch.setattr(runtime, "get_graph", lambda: Graph())
+    monkeypatch.setattr(runtime, "trace_turn", lambda cid: nullcontext(Span()), raising=False)
+    await runtime.run_turn("u", "订单1001物流", None)
+    assert tagged == [{"session_id": "991", "metadata": {"intent": "物流", "intent_confidence": 0.93},
+                       "tags": ["intent:物流"]}]
+
+
+@pytest.mark.asyncio
+async def test_stream_turn_tags_the_trace_after_graph_finishes(monkeypatch):
+    tagged = []
+    class Span:
+        def update_trace(self, **attrs): tagged.append(attrs)
+    class Graph:
+        async def astream(self, inp, config, stream_mode=None):
+            yield ("updates", {"script_reply": {"answer": "已查到"}})
+        async def aget_state(self, config):
+            return type("Snapshot", (), {"values": {
+                "intent": "订单", "intent_confidence": 0.84}})()
+    monkeypatch.setattr(runtime, "get_graph", lambda: Graph())
+    monkeypatch.setattr(runtime, "trace_turn", lambda cid: nullcontext(Span()), raising=False)
+    [event async for event in runtime._stream_events(992, {"messages": []})]
+    assert tagged == [{"session_id": "992", "metadata": {"intent": "订单", "intent_confidence": 0.84},
+                       "tags": ["intent:订单"]}]
 
 
 @pytest.mark.asyncio
