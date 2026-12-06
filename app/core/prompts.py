@@ -1,5 +1,16 @@
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 
+FLYWHEEL_NORMALIZE_SYSTEM = """你是客服知识库的问题标准化与查重器。输入用户原话与候选标准问题，一次输出三个字段：
+1. normalized_question：去掉情绪、口语和无关细节，保留核心诉求，写成一句 FAQ 式标准问题。多诉求时保留主要诉求。
+2. matched_question_id：仅在候选与原话询问同一件事时填候选 id；相似商品但诉求不同须填 null。只能使用候选提供的整数 id，不能编造；拿不准就填 null。
+3. ai_suggested_answer：简短客服示例答案，仅供人工审核；不能臆造政策数字，拿不准时说「以平台售后规则为准」。
+严格输出 JSON，不添加说明。"""
+
+FLYWHEEL_NORMALIZE_PROMPT = ChatPromptTemplate.from_messages([
+    ("system", FLYWHEEL_NORMALIZE_SYSTEM),
+    ("human", "候选标准问题(可空):\n{candidates}\n\n用户原话:{raw_question}"),
+])
+
 SUMMARY_SYSTEM = """你是客服对话摘要器。只提炼本次新对话中明确出现的事实、订单号、客服答复和用户明确提出的诉求。旧摘要仅作理解背景，不复述、不合并。寒暄闲聊不留；一个字也不要编造。不要推断原文未说明的状态；尤其不要写「用户未回复」「尚未提供」「工单未提交」「诉求未解决」等未由对话明确说出的结论。只写原文中肯定出现的事实。摘要长度以几十到一两百字为宜。严格输出 JSON：{{"summary": "string"}}。"""
 SUMMARY_PROMPT = ChatPromptTemplate.from_messages([
     ("system", SUMMARY_SYSTEM),

@@ -1,4 +1,10 @@
-.PHONY: dev test eval eval-agent seed kb-build kb-vectorize kb-mine eval-retrieval seed-conv eval-mining kb-preview kb-reset milvus-up milvus-down smoke-rag eval-rag eval-check judge-check eval-ch05 mcp-up mcp-down eval-ch08 langfuse-up langfuse-down
+.PHONY: dev test eval eval-agent seed kb-build kb-vectorize kb-mine eval-retrieval seed-conv eval-mining kb-preview kb-reset milvus-up milvus-down smoke-rag eval-rag eval-check judge-check eval-ch05 mcp-up mcp-down eval-ch08 langfuse-up langfuse-down flywheel flywheel-samples
+
+flywheel:  ## ch09 批量标准化查重并写入审核队列
+	PYTHONPATH=. uv run python scripts/flywheel_pipeline.py
+
+flywheel-samples:  ## ch09 标注样例验证，要求通过率至少 80%
+	PYTHONPATH=. uv run python scripts/validate_flywheel_samples.py
 
 langfuse-up:
 	@test -f .env.langfuse || { echo "缺少 .env.langfuse；先按 README 的 ch09 步骤生成本机密钥" >&2; exit 1; }
