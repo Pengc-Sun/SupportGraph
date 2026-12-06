@@ -71,6 +71,19 @@ def get_graph():
     return _graph
 
 
+async def get_turn_snapshot(conversation_id: int) -> dict:
+    """Read latest turn's question and evidence; caller checks question identity."""
+    config = {"configurable": {"thread_id": str(conversation_id)}}
+    state = await get_graph().aget_state(config)
+    values = getattr(state, "values", None) or {}
+    question = ""
+    for message in reversed(values.get("messages", [])):
+        if getattr(message, "type", "") == "human":
+            question = message.content if isinstance(message.content, str) else ""
+            break
+    return {"question": question, "snapshot": values.get("retrieved_snapshot") or []}
+
+
 async def _ensure_conversation(user_id: str, conversation_id: int | None) -> tuple[int, str, int, int]:
     if conversation_id is None:
         return await repository.create_conversation(user_id), "", 0, 0

@@ -5,6 +5,24 @@ from app.graph import runtime
 
 
 @pytest.mark.asyncio
+async def test_get_turn_snapshot_uses_latest_user_message(monkeypatch):
+    from langchain_core.messages import HumanMessage, AIMessage
+
+    class Graph:
+        async def aget_state(self, config):
+            assert config["configurable"]["thread_id"] == "47"
+            return type("Snapshot", (), {"values": {
+                "messages": [HumanMessage("旧问题"), AIMessage("旧回答"),
+                             HumanMessage("本轮问题"), AIMessage("本轮回答")],
+                "retrieved_snapshot": [{"question": "证据"}],
+            }})()
+
+    monkeypatch.setattr(runtime, "get_graph", lambda: Graph())
+    assert await runtime.get_turn_snapshot(47) == {
+        "question": "本轮问题", "snapshot": [{"question": "证据"}]}
+
+
+@pytest.mark.asyncio
 async def test_nonstream_turn_tags_the_trace_after_classifier_context_is_lost(monkeypatch):
     tagged = []
     class Span:

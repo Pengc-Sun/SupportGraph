@@ -399,7 +399,7 @@ function addBadge(slot, name) {
 }
 function scrollBottom() { messagesEl.scrollTop = messagesEl.scrollHeight; }
 
-// ---------- 满意度反馈(纯前端一次性,落库归后续数据飞轮章) ----------
+// ---------- 满意度反馈 ----------
 function addFeedbackBar(bubble) {
   if (bubble.querySelector(".feedback")) return;
   const bar = document.createElement("div"); bar.className = "feedback";
@@ -407,11 +407,28 @@ function addFeedbackBar(bubble) {
   const down = document.createElement("button"); down.className = "fb-btn"; down.textContent = "👎";
   const done = document.createElement("span"); done.className = "fb-done"; done.style.display = "none";
   done.textContent = "已反馈";
+  const questionBefore = () => {
+    let row = bubble.closest(".msg");
+    while (row && (row = row.previousElementSibling)) {
+      if (row.classList.contains("user")) return row.querySelector(".bubble")?.textContent.trim() || "";
+    }
+    return "";
+  };
   const pick = chosen => {
+    if (up.disabled || down.disabled) return;
     chosen.classList.add("active");
     (chosen === up ? down : up).classList.add("dim");
     up.disabled = down.disabled = true;
     done.style.display = "inline";
+    const conversationId = getConversationId();
+    const question = questionBefore();
+    if (conversationId && question) {
+      fetch("/api/feedback", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({conversation_id: conversationId,
+          rating: chosen === down ? "down" : "up", question}),
+      }).catch(() => {});
+    }
   };
   up.addEventListener("click", () => pick(up));
   down.addEventListener("click", () => pick(down));
