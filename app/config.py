@@ -67,5 +67,6 @@ class Settings(BaseSettings):
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
     langfuse_base_url: str = ""
+    evidence_confidence_threshold: float = 0.5  # Temporary until Task 6 calibrates on eval_ch04.
 
 settings = Settings()
