@@ -1,4 +1,7 @@
-.PHONY: dev test eval eval-agent seed kb-build kb-vectorize kb-mine eval-retrieval seed-conv eval-mining kb-preview kb-reset milvus-up milvus-down smoke-rag eval-rag eval-check judge-check eval-ch05 mcp-up mcp-down eval-ch08 langfuse-up langfuse-down flywheel flywheel-samples
+.PHONY: dev test eval eval-agent seed kb-build kb-vectorize kb-mine eval-retrieval seed-conv eval-mining kb-preview kb-reset milvus-up milvus-down smoke-rag eval-rag eval-check judge-check eval-ch05 mcp-up mcp-down eval-ch08 langfuse-up langfuse-down flywheel flywheel-samples eval-flywheel
+
+eval-flywheel:  ## ch09 定期评估并记录趋势（TRIGGER=手动|定时）
+	PYTHONPATH=. uv run python scripts/eval_flywheel.py --triggered-by $(or $(TRIGGER),手动)
 
 flywheel:  ## ch09 批量标准化查重并写入审核队列
 	PYTHONPATH=. uv run python scripts/flywheel_pipeline.py
