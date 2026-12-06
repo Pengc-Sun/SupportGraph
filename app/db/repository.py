@@ -10,6 +10,8 @@ from app.db.models import (
     FaithCase,
     KnowledgeChunk,
     LowConfidenceQuestion,
+    ReviewQueue,
+    EvalRun,
     Message,
     QaExtractionStaging,
     Ticket,
@@ -169,13 +171,14 @@ async def set_staging_status(ids: list[int], status: str) -> None:
         await s.commit()
 
 async def insert_low_confidence(
-    conversation_id: int | None, raw_question: str, source: str, reason: str | None
+    conversation_id: int | None, raw_question: str, source: str, reason: str | None,
+    retrieved_chunks: list | None = None,
 ) -> int:
     """低置信问题池写入;source ∈ {retrieval_low_conf, self_check, user_feedback}。"""
     async with db.async_session() as s:
         row = LowConfidenceQuestion(
             conversation_id=conversation_id, raw_question=raw_question,
-            source=source, reason=reason,
+            source=source, reason=reason, retrieved_chunks=retrieved_chunks,
         )
         s.add(row)
         await s.commit()
@@ -428,3 +431,94 @@ async def insert_tool_audit(
             error_message=error_message, retry_count=retry_count, duration_ms=duration_ms,
         ))
         await session.commit()
+
+
+# ---- ch09 data flywheel ----
+
+async def fetch_unmatched_low_conf(limit: int) -> list[LowConfidenceQuestion]:
+    async with db.async_session() as session:
+        rows = await session.scalars(select(LowConfidenceQuestion).where(
+            LowConfidenceQuestion.matched_review_id.is_(None)
+        ).order_by(LowConfidenceQuestion.id).limit(limit))
+        return list(rows)
+
+
+async def list_review_candidates(limit: int = 200) -> list[dict]:
+    async with db.async_session() as session:
+        rows = await session.execute(select(ReviewQueue.id, ReviewQueue.normalized_question)
+                                     .order_by(ReviewQueue.updated_at.desc(), ReviewQueue.id.desc())
+                                     .limit(limit))
+        return [{"id": row.id, "normalized_question": row.normalized_question} for row in rows]
+
+
+async def insert_review_item(normalized_question: str, ai_suggested_answer: str | None) -> int:
+    async with db.async_session() as session:
+        row = ReviewQueue(normalized_question=normalized_question,
+                          ai_suggested_answer=ai_suggested_answer)
+        session.add(row)
+        await session.commit()
+        return row.id
+
+
+async def increment_occurrence(review_id: int) -> None:
+    async with db.async_session() as session:
+        row = await session.get(ReviewQueue, review_id)
+        if row is not None:
+            row.occurrence_count += 1
+            await session.commit()
+
+
+async def set_matched_review(lcq_id: int, review_id: int) -> None:
+    async with db.async_session() as session:
+        row = await session.get(LowConfidenceQuestion, lcq_id)
+        if row is not None:
+            row.matched_review_id = review_id
+            await session.commit()
+
+
+async def list_review_queue(status: str | None) -> list[ReviewQueue]:
+    async with db.async_session() as session:
+        stmt = select(ReviewQueue).order_by(ReviewQueue.occurrence_count.desc(),
+                                            ReviewQueue.id.desc())
+        if status is not None:
+            stmt = stmt.where(ReviewQueue.review_status == status)
+        return list(await session.scalars(stmt))
+
+
+async def get_review_detail(review_id: int) -> tuple[ReviewQueue, list[LowConfidenceQuestion]] | None:
+    async with db.async_session() as session:
+        item = await session.get(ReviewQueue, review_id)
+        if item is None:
+            return None
+        raws = await session.scalars(select(LowConfidenceQuestion).where(
+            LowConfidenceQuestion.matched_review_id == review_id
+        ).order_by(LowConfidenceQuestion.id))
+        return item, list(raws)
+
+
+async def update_review_status(review_id: int, status: str,
+                               approved_answer: str | None = None) -> bool:
+    async with db.async_session() as session:
+        row = await session.get(ReviewQueue, review_id)
+        if row is None or row.review_status != "待审":
+            return False
+        row.review_status = status
+        if approved_answer is not None:
+            row.approved_answer = approved_answer
+        await session.commit()
+        return True
+
+
+async def insert_eval_run(triggered_by: str, dataset_size: int, metrics: dict) -> int:
+    async with db.async_session() as session:
+        row = EvalRun(triggered_by=triggered_by, dataset_size=dataset_size, metrics=metrics)
+        session.add(row)
+        await session.commit()
+        return row.id
+
+
+async def list_eval_runs(limit: int = 10) -> list[EvalRun]:
+    async with db.async_session() as session:
+        rows = await session.scalars(select(EvalRun).order_by(EvalRun.created_at.desc(),
+                                                               EvalRun.id.desc()).limit(limit))
+        return list(rows)

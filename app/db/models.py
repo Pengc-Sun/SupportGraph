@@ -144,6 +144,36 @@ class LowConfidenceQuestion(Base):
         Enum("retrieval_low_conf", "self_check", "user_feedback")
     )
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    retrieved_chunks: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    matched_review_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("review_queue.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class ReviewQueue(Base):
+    """One deduplicated knowledge gap awaiting a human decision."""
+    __tablename__ = "review_queue"
+    __mapper_args__ = {"eager_defaults": True}
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    normalized_question: Mapped[str] = mapped_column(String(512))
+    ai_suggested_answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    occurrence_count: Mapped[int] = mapped_column(Integer, server_default="1")
+    review_status: Mapped[str] = mapped_column(Enum("待审", "通过", "驳回"), server_default="待审")
+    approved_answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class EvalRun(Base):
+    """One persisted evaluation run for trend reporting."""
+    __tablename__ = "eval_runs"
+    __mapper_args__ = {"eager_defaults": True}
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    triggered_by: Mapped[str] = mapped_column(Enum("定时", "手动"), server_default="定时")
+    dataset_size: Mapped[int] = mapped_column(Integer)
+    metrics: Mapped[dict] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 # 编造个案跨轮台账:报告重跑即覆盖,个案与处置状态跨轮留存(权威 DDL 见 sql/ch04-ddl.sql)

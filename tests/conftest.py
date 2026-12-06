@@ -13,9 +13,10 @@ _DDL_FILES = [
     pathlib.Path(__file__).resolve().parent.parent / "sql" / "ch07-ddl.sql",
     pathlib.Path(__file__).resolve().parent.parent / "sql" / "ch07-layers.sql",
     pathlib.Path(__file__).resolve().parent.parent / "sql" / "ch08-ddl.sql",
+    pathlib.Path(__file__).resolve().parent.parent / "sql" / "ch09-ddl.sql",
 ]
 # 删除顺序:先子表后父表;knowledge_chunks 自引用 FK 靠 FOREIGN_KEY_CHECKS=0 兜
-_TABLES = ["low_confidence_questions", "faith_cases", "tool_audit_logs",
+_TABLES = ["low_confidence_questions", "review_queue", "eval_runs", "faith_cases", "tool_audit_logs",
            "messages", "tickets", "conversation_summaries", "conversations", "faq",
            "qa_extraction_staging", "knowledge_chunks"]
 
