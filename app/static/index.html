@@ -175,6 +175,22 @@
   #send:disabled { opacity: .5; cursor: not-allowed; }
   .hint { max-width: 860px; margin: 6px auto 0; font-size: 12px; color: var(--sub); }
 .order-picker{display:grid;gap:8px;margin-top:12px}.order-card{text-align:left;padding:12px;border:1px solid #ddd;border-radius:10px;background:#fff;cursor:pointer}.order-card:hover{border-color:#7c6be8;background:#f5f3ff}.order-card:disabled{opacity:.5;cursor:default}.refund-input{display:block;width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;box-sizing:border-box}
+.modal-mask{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:rgba(31,35,41,.45)}
+.modal-mask.open{display:flex}.modal{width:min(420px,calc(100vw - 40px));padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:4px 4px 0 rgba(31,35,41,.15)}
+.modal h3{font-size:15px;margin-bottom:14px}.modal label{display:block;font-size:13px;color:var(--sub);margin:10px 0 4px}
+.modal select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:14px}
+.modal .invalid{border-color:#d4380d}.modal-err{display:none;color:#d4380d;font-size:12px;margin-top:8px}
+.modal-btns{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}.modal-btns button{padding:7px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:pointer}
+.modal-btns #refund-submit{background:var(--brand);border-color:var(--brand);color:#fff}
+.ticket-preview{margin-top:12px;padding:14px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.ticket-preview h3{font-size:14px;margin-bottom:10px}
+.ticket-preview dl{display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px;font-size:13px}
+.ticket-preview dt{color:var(--sub)}.ticket-preview dd{white-space:pre-wrap;word-break:break-word}
+.ticket-preview-actions{display:flex;gap:8px;margin-top:14px}
+.ticket-preview-actions button{padding:7px 14px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer}
+.ticket-preview-actions .confirm{background:var(--brand);border-color:var(--brand);color:#fff}
+.ticket-preview-actions button:disabled{opacity:.5;cursor:default}
+.ticket-preview-choice{margin-top:8px;color:var(--sub);font-size:12px}
 </style>
 </head>
 <body>
@@ -563,6 +579,37 @@ function renderOrders(bubble, orders, cid) {
   bubble.appendChild(group); scrollBottom();
 }
 
+function renderTicketConfirm(bubble, preview, cid) {
+  const card = document.createElement("section"); card.className = "ticket-preview";
+  const title = document.createElement("h3"); title.textContent = "工单预览";
+  const details = document.createElement("dl");
+  for (const [label, value] of [["工单类型", preview?.ticket_type], ["问题描述", preview?.description]]) {
+    const term = document.createElement("dt"); term.textContent = label;
+    const detail = document.createElement("dd"); detail.textContent = value || "（未填写）";
+    details.append(term, detail);
+  }
+  const buttons = document.createElement("div"); buttons.className = "ticket-preview-actions";
+  const confirm = document.createElement("button"); confirm.type = "button";
+  confirm.className = "confirm"; confirm.textContent = "确认提交";
+  const cancel = document.createElement("button"); cancel.type = "button"; cancel.textContent = "取消";
+  const choice = document.createElement("p"); choice.className = "ticket-preview-choice";
+  choice.setAttribute("role", "status");
+  const decide = async confirmed => {
+    if (busy || cid !== getConversationId()) return;
+    confirm.disabled = cancel.disabled = true;
+    choice.textContent = confirmed ? "已选择确认提交" : "已选择取消";
+    busy = true; sendEl.disabled = true;
+    addUserMsg(confirmed ? "确认提交工单" : "取消工单");
+    await streamRequest("/api/actions/resume", {conversation_id: cid, confirmed});
+    busy = false; sendEl.disabled = false;
+  };
+  confirm.addEventListener("click", () => decide(true));
+  cancel.addEventListener("click", () => decide(false));
+  buttons.append(confirm, cancel);
+  card.append(title, details, buttons, choice);
+  bubble.appendChild(card); scrollBottom();
+}
+
 // ---------- 引用来源浮层 ----------
 const citePop = document.createElement("div");
 citePop.id = "cite-pop";
@@ -646,8 +693,16 @@ async function streamRequest(url, body) {
         if (frame.event === "done") { if (frame.conversation_id != null) {cid=frame.conversation_id;setConversationId(cid);} continue; }
         if (frame.event === "interrupt") {
           interrupted = true; cid = frame.conversation_id; setConversationId(cid);
-          slot.text.textContent = "请选择需要办理售后的订单：";
-          renderOrders(slot.text.parentElement, frame.orders || [], cid); continue;
+          if (frame.kind === "select_order") {
+            slot.text.textContent = "请选择需要办理售后的订单：";
+            renderOrders(slot.text.parentElement, frame.orders || [], cid);
+          } else if (frame.kind === "confirm_ticket") {
+            slot.text.textContent = "请核对工单信息：";
+            renderTicketConfirm(slot.text.parentElement, frame.preview || {}, cid);
+          } else {
+            slot.text.textContent = "需要确认的操作暂不可用，请稍后重试。";
+          }
+          continue;
         }
         if (typeof frame.delta === "string") {
           raw += frame.delta; gotDelta = true;
