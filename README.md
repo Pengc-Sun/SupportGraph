@@ -1,6 +1,6 @@
 # 知行客服 — 电商智能客服系统
 
-一个按十天课程逐章演进的电商客服项目:从纯对话、工具链和知识库检索,演进到 LangGraph 混合架构、八类意图分流与三层会话上下文。FastAPI + LangChain + LangGraph,模型上游直连(聊天走 DeepSeek 官方,嵌入/重排走硅基流动),前端零依赖原生 HTML/CSS/JS。
+一个按十天课程逐章演进的电商客服项目:从纯对话、工具链和知识库检索,演进到 LangGraph 混合架构、九类意图分流、三层会话上下文与统一工具系统。FastAPI + LangChain + LangGraph,模型上游直连(聊天走 DeepSeek 官方,嵌入/重排走硅基流动),前端零依赖原生 HTML/CSS/JS。
 
 > 仓库名 `SupportGraph`,产品名 **知行客服**。聊天助手昵称「知行」。
 
@@ -15,7 +15,7 @@
 | Ch05 | Workflow + Agent 混合架构 | LangGraph 十节点混合图(七类意图 → 四出口分流)、知识路生成前证据闸(forced_rag 强制检索)、业务路 ReAct 多步工具链(步数封顶)、投诉路转人工/建工单两可选项、SQLite checkpointer 跨轮记忆、/api/chat 与 /api/agent 全量走图(ch02 旧两次调用编排已退役)|
 | Ch06 | 意图识别与对话管理 | 八类意图、指代消解、缺单选单暂停/恢复、退款政策证据判断和退款表单 |
 | Ch07 | 三层会话上下文 | 最近轮原文、中间轮规则压缩、远端分段摘要、模型窗口预算倒推与历史会话侧栏 |
-| Ch08 | 即插即用工具系统 | 设计与实施计划已完成,开发中 |
+| Ch08 | 即插即用工具系统 | 内置工具注册、MCP 动态发现、统一执行与审计、建工单确认卡及读写超时保护 |
 
 ## 技术栈
 
@@ -23,7 +23,7 @@
 - **存储**:MySQL 8(业务/知识库/会话)、Milvus Standalone 2.5.4(向量 + BM25)
 - **上游**:DeepSeek(聊天/生成/裁判,OpenAI 兼容)、硅基流动 `BAAI/bge-m3`(嵌入)、`BAAI/bge-reranker-v2-m3`(重排)
 - **前端**:原生 HTML/CSS/JS,零依赖 markdown 渲染、纯 CSS/SVG 图表、SSE 流式
-- **工程**:uv 管理依赖、pytest(Ch07 合并后 358 项通过)、docker compose、Makefile 作业白名单
+- **工程**:uv 管理依赖、pytest、docker compose、Makefile 作业白名单
 
 ## 快速开始
 
@@ -31,7 +31,7 @@
 cp .env.example .env        # 填入 CHAT_API_KEY(DeepSeek 官方 platform.deepseek.com)
 docker compose up -d        # MySQL 8 + Milvus 三件套(etcd/minio/standalone),首启自动跑 sql/ch02-ddl.sql
 make seed                   # 已有容器时手动灌业务种子数据(幂等)
-make dev                    # 启动应用 :8000
+make dev                    # 启动应用 :8000 和两台 MCP 服务 :8101/:8102
 ```
 
 浏览器打开 `http://localhost:8000`(自动跳聊天页)。
@@ -131,6 +131,21 @@ uv run python -m scripts.smoke_ch07_long --mode default --turns 20
 
 最近轮次保留原文，中间轮次保留用户原话并压短客服答复与工具结果，更早轮次在后台追加分段摘要。预算由模型窗口倒推；`MODEL_CONTEXT_WINDOW` 可覆盖内置窗口估值。聊天页左侧可切换历史会话；`model_ctx`、`history_ctx` 日志用于检查实际模型上下文。当前身份由浏览器本地生成的 `user_id` 标识，正式多用户部署需接入认证，避免知道其他用户 ID 的人读取会话。
 
+### Ch08 即插即用工具系统
+
+已有数据库先应用 `sql/ch08-ddl.sql`，再启动服务：
+
+```bash
+docker exec -i mewhelp-mysql mysql --default-character-set=utf8mb4 -uroot -proot mewhelp < sql/ch08-ddl.sql
+make mcp-up       # 物流 :8101、售后 :8102；已在监听时会校验工具清单
+make dev          # 应用 :8000，启动脚本也会检查 MCP 服务
+make eval-ch08    # 真实模型、MCP、数据库：追问/确认/取消/物流六项检查
+```
+
+物流由 MCP `query_logistics` 提供，售后 MCP 提供保修及退货状态查询。Agent 每轮重新发现 MCP 工具，合并内置注册表后执行；工具调用统一经过参数校验、权限判断、超时重试和 `tool_audit_logs` 审计。Agent 发起的建工单先显示预览卡，确认后才写入；取消与写入超时不建单。可将 `scripts/demo_ch08_promotions.py.txt` 复制为 `app/tools/builtin/promotions.py` 并重启应用，演示新增内置工具，演示后删除复制文件。
+
+端到端验收记录、临时工具热更新与超时演示步骤见 [`dev-notes/ch08.md`](dev-notes/ch08.md)。
+
 ## 测试
 
 ```bash
@@ -149,9 +164,10 @@ app/
   db/         models / repository / base(async engine)
   kb/         milvus_client / dualwrite / dedup / documents / sources / mining
   static/     index / admin / kb / rageval 页 + acceptance.css/js + admin.js
-  tools/      业务工具 + 基础设施
+  tools/      内置工具注册表 / 统一执行引擎 / MCP 客户端
+mcp_servers/   物流与售后 Streamable HTTP 服务
 data/kb/      知识库 Markdown(含易混型号族规格手册)
-sql/          ch02/ch03/ch04/ch07 DDL + 种子
+sql/          ch02/ch03/ch04/ch07/ch08 DDL + 种子
 scripts/      建库/向量化/挖知识/各章评估/冒烟/演示
 tests/        单测 + 评估集 data/eval_ch04.jsonl(300 题)
 dev-notes/    逐章开发留痕
@@ -166,6 +182,8 @@ dev-notes/    逐章开发留痕
 - `DATABASE_URL` / `TEST_DATABASE_URL`:MySQL(`mewhelp` / `mewhelp_test`)
 - `MODEL_CONTEXT_WINDOW` / `CONTEXT_BUDGET_TURNS`:ch07 窗口预算
 - `SUMMARY_MODEL` / `SUMMARY_BASE_URL` / `SUMMARY_API_KEY`:可选的独立摘要上游
+- `MCP_LOGISTICS_URL` / `MCP_AFTERSALES_URL`:ch08 两台 MCP 服务地址，默认本机 8101/8102
+- `MCP_TOOL_TIMEOUT` / `TOOL_DEFAULT_TIMEOUT` / `TOOL_MAX_RETRIES`:ch08 工具调用超时及只读重试配置；`DEMO_TICKET_DELAY_SECONDS` 仅用于写入超时验收
 
 > 内部基础设施标识(数据库名 `mewhelp`、容器/卷 `mewhelp-*`、localStorage 键)为环境绑定标识,与产品品牌名「知行客服」分离,改名不影响运行。
 

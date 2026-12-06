@@ -1,4 +1,7 @@
+import asyncio
 import logging
+import secrets
+from weakref import WeakValueDictionary
 from langgraph.types import Command
 from collections.abc import AsyncIterator
 
@@ -20,6 +23,16 @@ CITATION_NODES = {"retrieve_knowledge", "retrieve_policy"}
 
 _graph = None
 _cm = None  # AsyncSqliteSaver context manager,持有以免被 GC
+_resume_locks: WeakValueDictionary[int, asyncio.Lock] = WeakValueDictionary()
+
+
+def _resume_lock(conversation_id: int) -> asyncio.Lock:
+    # A live caller retains the lock; completed conversations do not accumulate entries.
+    lock = _resume_locks.get(conversation_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _resume_locks[conversation_id] = lock
+    return lock
 
 
 class ConversationNotFound(Exception):
@@ -75,7 +88,7 @@ def _graph_input(user_id: str, message: str, cid: int, msg_id: int = 0,
             "layer1_from_msg_id": layer1_from,
             "resolved_query": "", "intent_confidence": 0.0, "order_id": "", "order_data": {},
             "answer": "", "evidence": "", "citations": [], "evidence_strong": False,
-            "suggested_actions": [], "steps": 0, "tokens_used": 0,
+            "suggested_actions": [], "steps": 0, "ticket_attempted": False, "tokens_used": 0,
             "trace": {"__reset__": True}}
 
 
@@ -107,7 +120,7 @@ async def _stream_events(cid: int, stream_source) -> AsyncIterator[dict]:
                 payload = chunk["__interrupt__"][0].value
                 event = {"type": "interrupt", "kind": payload.get("type", ""),
                          "conversation_id": cid}
-                for key in ("orders", "preview"):
+                for key in ("orders", "preview", "confirm_token"):
                     if payload.get(key) is not None:
                         event[key] = payload[key]
                 yield event
@@ -156,24 +169,28 @@ async def _check_pending_resume(conversation_id: int, resume_value) -> None:
         return
     if (isinstance(resume_value, dict) and "agent_tools" in snap.next
             and payload.get("type") == "confirm_ticket"
-            and type(resume_value.get("confirmed")) is bool):
+            and type(resume_value.get("confirmed")) is bool
+            and isinstance(resume_value.get("confirm_token"), str)
+            and secrets.compare_digest(payload.get("confirm_token", ""),
+                                       resume_value["confirm_token"])):
         return
     raise InvalidResume("当前会话没有匹配的待确认操作")
 
 async def stream_resume(conversation_id: int, resume_value) -> AsyncIterator[dict]:
     """Resume a pending order selection or ticket confirmation."""
-    if await repository.get_conversation(conversation_id) is None:
-        raise ConversationNotFound(conversation_id)
-    await _check_pending_resume(conversation_id, resume_value)
-    completed = False
-    async for ev in _stream_events(conversation_id, Command(resume=resume_value)):
-        completed = ev.get("type") == "done"
-        yield ev
-    if completed:
-        conv = await repository.get_conversation(conversation_id)
-        await settle_layers(conversation_id, None, getattr(conv, "summary_upto_msg_id", None) or 0,
-                            getattr(conv, "layer1_from_msg_id", None) or 0)
-        await summarizer.maybe_schedule_summary(conversation_id)
+    async with _resume_lock(conversation_id):
+        if await repository.get_conversation(conversation_id) is None:
+            raise ConversationNotFound(conversation_id)
+        await _check_pending_resume(conversation_id, resume_value)
+        completed = False
+        async for ev in _stream_events(conversation_id, Command(resume=resume_value)):
+            completed = ev.get("type") == "done"
+            yield ev
+        if completed:
+            conv = await repository.get_conversation(conversation_id)
+            await settle_layers(conversation_id, None, getattr(conv, "summary_upto_msg_id", None) or 0,
+                                getattr(conv, "layer1_from_msg_id", None) or 0)
+            await summarizer.maybe_schedule_summary(conversation_id)
 
 def _interrupt_payload(state: dict):
     intr = state.get("__interrupt__")
@@ -184,18 +201,19 @@ def _interrupt_payload(state: dict):
 
 async def resume_turn(conversation_id: int, resume_value) -> dict:
     """非流式续跑(供 /api/agent、eval):Command(resume) 回填后跑到下一个中断或结束。"""
-    if await repository.get_conversation(conversation_id) is None:
-        raise ConversationNotFound(conversation_id)
-    config = {"configurable": {"thread_id": str(conversation_id)}}
-    await _check_pending_resume(conversation_id, resume_value)
-    final = await get_graph().ainvoke(Command(resume=resume_value), config)
-    if not _interrupt_payload(final):
-        conv = await repository.get_conversation(conversation_id)
-        await settle_layers(conversation_id, final, getattr(conv, "summary_upto_msg_id", None) or 0,
-                            getattr(conv, "layer1_from_msg_id", None) or 0)
-        await summarizer.maybe_schedule_summary(conversation_id)
-    return {"conversation_id": conversation_id, "state": final,
-            "interrupt": _interrupt_payload(final)}
+    async with _resume_lock(conversation_id):
+        if await repository.get_conversation(conversation_id) is None:
+            raise ConversationNotFound(conversation_id)
+        config = {"configurable": {"thread_id": str(conversation_id)}}
+        await _check_pending_resume(conversation_id, resume_value)
+        final = await get_graph().ainvoke(Command(resume=resume_value), config)
+        if not _interrupt_payload(final):
+            conv = await repository.get_conversation(conversation_id)
+            await settle_layers(conversation_id, final, getattr(conv, "summary_upto_msg_id", None) or 0,
+                                getattr(conv, "layer1_from_msg_id", None) or 0)
+            await summarizer.maybe_schedule_summary(conversation_id)
+        return {"conversation_id": conversation_id, "state": final,
+                "interrupt": _interrupt_payload(final)}
 
 
 async def settle_layers(cid: int, state: dict | None, summary_upto: int,

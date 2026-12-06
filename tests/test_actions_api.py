@@ -36,6 +36,8 @@ def test_resume_requires_exactly_one_decision(client):
     assert client.post("/api/actions/resume", json={"conversation_id": 5}).status_code == 400
     assert client.post("/api/actions/resume", json={
         "conversation_id": 5, "order_id": "1001", "confirmed": True}).status_code == 400
+    assert client.post("/api/actions/resume", json={
+        "conversation_id": 5, "confirmed": True}).status_code == 400
 
 
 def test_resume_forwards_ticket_confirmation(client, monkeypatch):
@@ -45,7 +47,8 @@ def test_resume_forwards_ticket_confirmation(client, monkeypatch):
         seen.append((cid, decision))
         yield {"type": "done", "conversation_id": cid}
     monkeypatch.setattr(runtime, "stream_resume", fake_resume)
-    r = client.post("/api/actions/resume", json={"conversation_id": 5, "confirmed": False})
+    r = client.post("/api/actions/resume", json={
+        "conversation_id": 5, "confirmed": False, "confirm_token": "test-token"})
     assert r.status_code == 200
-    assert seen == [(5, {"confirmed": False})]
+    assert seen == [(5, {"confirmed": False, "confirm_token": "test-token"})]
     assert '"event": "done"' in r.text

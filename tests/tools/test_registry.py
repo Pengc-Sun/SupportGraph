@@ -29,6 +29,12 @@ def test_create_ticket_schema_hides_injected_conversation_id():
     assert "conversation_id" not in spec.json_schema["properties"]
 
 
+def test_create_ticket_schema_rejects_blank_description():
+    from app.tools.engine import validate_args
+    spec = registry.get_builtin_spec("create_ticket")
+    assert validate_args(spec, {"description": "   ", "ticket_type": "售后"}) is not None
+
+
 def test_duplicate_registration_is_dropped(caplog):
     spec = registry.builtin_specs()[0]
     duplicate = registry.ToolSpec(

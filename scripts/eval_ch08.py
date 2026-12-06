@@ -50,7 +50,8 @@ async def main() -> int:
               and not await _tickets(cid),
               str(preview) if preview else f"route={second['state'].get('route')} answer={resolve_answer(second['state'])[:80]}")
         if preview:
-            confirmed = await runtime.resume_turn(cid, {"confirmed": True})
+            confirmed = await runtime.resume_turn(cid, {"confirmed": True,
+                "confirm_token": second["interrupt"]["confirm_token"]})
             tickets = await _tickets(cid)
             audits = await _ticket_audits(cid)
             ticket_no = tickets[-1].ticket_no if tickets else ""
@@ -66,7 +67,8 @@ async def main() -> int:
                 "请现在帮我提交人工售后工单，问题是猫砂盆漏电，描述和类型已经说清楚了。", cancel_cid)
         check("取消场景出现预览", (cancel["interrupt"] or {}).get("type") == "confirm_ticket")
         if cancel["interrupt"]:
-            await runtime.resume_turn(cancel_cid, {"confirmed": False})
+            await runtime.resume_turn(cancel_cid, {"confirmed": False,
+                "confirm_token": cancel["interrupt"]["confirm_token"]})
             audits = await _ticket_audits(cancel_cid)
             check("取消不建单并审计拒绝", not await _tickets(cancel_cid)
                   and any(a.status == "权限拒绝" for a in audits))

@@ -97,3 +97,31 @@ async def test_missing_description_asks_instead_of_interrupt(wired, monkeypatch)
     assert "__interrupt__" not in st                            # 没弹卡
     created, audits = wired
     assert created == [] and any(a["status"] == "校验拦下" for a in audits)
+
+
+async def test_timeout_cannot_prompt_for_second_ticket_in_same_turn(wired, monkeypatch):
+    from langchain_core.messages import ToolMessage
+    class RepeatingModel(FakeModel):
+        async def ainvoke(self, msgs, config=None):
+            self.calls += 1
+            if self.calls <= 2:
+                return AIMessage(content="", tool_calls=[{
+                    "name": "create_ticket", "id": f"tc-{self.calls}",
+                    "args": {"description": "猫砂盆漏电", "ticket_type": "售后"}}])
+            return AIMessage(content="工单系统暂时不可用，请稍后核实。")
+    model = RepeatingModel()
+    monkeypatch.setattr(nodes, "get_chat_model", lambda **kw: model)
+    attempts = []
+    async def fake_execute(tc, cid, specs, *, confirmed=False, deny_note=None):
+        attempts.append(confirmed)
+        return engine.ToolRun(tc["id"], tc["name"], False,
+            ToolMessage(content="工具暂时不可用:执行超时", tool_call_id=tc["id"],
+                        name=tc["name"], status="error"), "超时")
+    monkeypatch.setattr(nodes.engine, "execute_tool_call", fake_execute)
+    graph = build_graph(checkpointer=InMemorySaver())
+    cfg = {"configurable": {"thread_id": "timeout-no-repeat"}}
+    first = await graph.ainvoke(_input("请帮我建工单,猫砂盆漏电"), cfg)
+    assert first["__interrupt__"][0].value["type"] == "confirm_ticket"
+    final = await graph.ainvoke(Command(resume={"confirmed": True}), cfg)
+    assert "__interrupt__" not in final
+    assert attempts == [True, False]

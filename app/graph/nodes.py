@@ -1,5 +1,6 @@
 import logging
 import json
+import secrets
 from app.core.prompts import REFUND_JUDGE_HINT
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
@@ -59,13 +60,17 @@ async def resolve_reference(state) -> dict:
 
 
 async def classify_intent(state) -> dict:
-    """意图四件套:八类 + confidence + 「其他」兜底。吃 resolved_query(空则回落原话)+ 最近历史
+    """意图四件套:九类 + confidence + 「其他」兜底。吃 resolved_query(空则回落原话)+ 最近历史
     判当前意图(应对物流→退款→物流漂移)。把归属出口 route 落进 State(供 _agent_messages 判注入、
     log 留痕;route_by_intent 条件边按同一 INTENT_TO_ROUTE 分流,单一来源不漂移)。"""
     query = state.get("resolved_query") or _user_text(state)
     r = await intent_mod.classify(query, _history_text(state))
     intent, conf = r["intent"], r["confidence"]
     route = INTENT_TO_ROUTE.get(intent, "business")
+    if (intent in ("商品咨询", "其他", "闲聊")
+            and any(word in query for word in ("优惠", "促销", "折扣", "活动"))
+            and not any(word in query for word in ("规则", "政策", "使用", "有效期"))):
+        route = "business"  # Current promotions are live business data, not a policy FAQ.
     return {"intent": intent, "intent_confidence": conf, "route": route,
             "trace": {"intent": intent, "intent_confidence": conf, "route": route}}
 
@@ -168,6 +173,8 @@ async def main_agent(state, config=None) -> dict:
     tools = [spec.tool for spec in await registry.get_all_specs()]
     if state.get("route") != "refund_flow":
         tools = [t for t in tools if t.name != "submit_refund"]
+    if state.get("ticket_attempted"):
+        tools = [t for t in tools if t.name != "create_ticket"]
     model = get_chat_model(streaming=True).bind_tools(tools)
     ai: AIMessage = await model.ainvoke(_agent_messages(state), config)
     used = (ai.usage_metadata or {}).get("total_tokens", 0) if ai.usage_metadata else 0
@@ -185,10 +192,11 @@ async def agent_tools(state) -> dict:
     ticket_calls = [tc for tc in last.tool_calls if tc["name"] == "create_ticket"]
     decision = None
     ticket_spec = specs.get("create_ticket")
-    if ticket_calls and ticket_spec is not None:
+    if ticket_calls and ticket_spec is not None and not state.get("ticket_attempted"):
         first_args = dict(ticket_calls[0].get("args") or {})
         if engine.validate_args(ticket_spec, first_args) is None:
-            decision = interrupt({"type": "confirm_ticket", "preview": {
+            decision = interrupt({"type": "confirm_ticket",
+                                  "confirm_token": secrets.token_urlsafe(24), "preview": {
                 "ticket_type": first_args["ticket_type"],
                 "description": first_args["description"],
             }})
@@ -208,6 +216,11 @@ async def agent_tools(state) -> dict:
             tool_msgs.append(ToolMessage(
                 content="已把『提交退款工单』选项交给用户确认。请用一句话说明这一单可以退款并停止,不要再调用任何工具。",
                 tool_call_id=tc["id"], name="submit_refund"))
+        elif tc["name"] == "create_ticket" and state.get("ticket_attempted"):
+            run = await engine.execute_tool_call(
+                tc, cid, specs, confirmed=False,
+                deny_note="本轮已经处理过建工单请求,请先告知用户结果;不要自动再次发起。")
+            tool_msgs.append(run.tool_message)
         elif tc["name"] == "create_ticket" and decision is not None:
             if tc is ticket_calls[0]:
                 confirmed = isinstance(decision, dict) and decision.get("confirmed") is True
@@ -223,6 +236,8 @@ async def agent_tools(state) -> dict:
             run = await engine.execute_tool_call(tc, cid, specs)
             tool_msgs.append(run.tool_message)
     out = {"messages": tool_msgs}
+    if decision is not None:
+        out["ticket_attempted"] = True
     if actions:
         out["suggested_actions"] = actions
     return out

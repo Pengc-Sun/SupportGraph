@@ -579,7 +579,7 @@ function renderOrders(bubble, orders, cid) {
   bubble.appendChild(group); scrollBottom();
 }
 
-function renderTicketConfirm(bubble, preview, cid) {
+function renderTicketConfirm(bubble, preview, cid, confirmToken) {
   const card = document.createElement("section"); card.className = "ticket-preview";
   const title = document.createElement("h3"); title.textContent = "工单预览";
   const details = document.createElement("dl");
@@ -600,7 +600,8 @@ function renderTicketConfirm(bubble, preview, cid) {
     choice.textContent = confirmed ? "已选择确认提交" : "已选择取消";
     busy = true; sendEl.disabled = true;
     addUserMsg(confirmed ? "确认提交工单" : "取消工单");
-    await streamRequest("/api/actions/resume", {conversation_id: cid, confirmed});
+    await streamRequest("/api/actions/resume", {conversation_id: cid, confirmed,
+      confirm_token: confirmToken});
     busy = false; sendEl.disabled = false;
   };
   confirm.addEventListener("click", () => decide(true));
@@ -698,7 +699,7 @@ async function streamRequest(url, body) {
             renderOrders(slot.text.parentElement, frame.orders || [], cid);
           } else if (frame.kind === "confirm_ticket") {
             slot.text.textContent = "请核对工单信息：";
-            renderTicketConfirm(slot.text.parentElement, frame.preview || {}, cid);
+            renderTicketConfirm(slot.text.parentElement, frame.preview || {}, cid, frame.confirm_token);
           } else {
             slot.text.textContent = "需要确认的操作暂不可用，请稍后重试。";
           }

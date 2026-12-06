@@ -27,6 +27,18 @@ async def test_human_followup_intent_routes_to_agent(monkeypatch):
     assert out["route"] == "business"
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("classified_intent", ["商品咨询", "其他", "闲聊"])
+async def test_promotion_query_routes_to_dynamic_tool_agent(monkeypatch, classified_intent):
+    async def fake_classify(query, history=""):
+        return {"intent": classified_intent, "confidence": 0.8}
+    monkeypatch.setattr(nodes.intent_mod, "classify", fake_classify)
+    out = await nodes.classify_intent({"messages": [HumanMessage("最近有什么优惠活动")]})
+    assert out["route"] == "business"
+    from app.graph.routing import route_by_intent
+    assert route_by_intent(out) == "business"
+
+
 def test_get_chat_model_honors_model_override():
     from app.core.llm import get_chat_model
     m = get_chat_model(model="test-model")

@@ -93,6 +93,7 @@ mcp-up:
 	  nohup uv run python mcp_servers/aftersales_server.py > log/mcp-aftersales.log 2>&1 & echo $$! > data/mcp-aftersales.pid; \
 	  echo "MCP aftersales :8102 started"; \
 	fi
+	@uv run python -m scripts.check_mcp_servers
 
 mcp-down:
 	@for name in logistics aftersales; do \

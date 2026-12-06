@@ -61,7 +61,10 @@ async def resume_action(req: ResumeRequest):
     """Resume a paused order selection or ticket confirmation."""
     if (req.order_id is None) == (req.confirmed is None):
         raise HTTPException(status_code=400, detail="order_id 与 confirmed 必须且只能传一个")
-    resume_value = req.order_id if req.order_id is not None else {"confirmed": req.confirmed}
+    if req.confirmed is not None and not req.confirm_token:
+        raise HTTPException(status_code=400, detail="确认工单需要预览令牌")
+    resume_value = req.order_id if req.order_id is not None else {
+        "confirmed": req.confirmed, "confirm_token": req.confirm_token}
     async def event_stream() -> AsyncIterator[str]:
         try:
             async for ev in runtime.stream_resume(req.conversation_id, resume_value):

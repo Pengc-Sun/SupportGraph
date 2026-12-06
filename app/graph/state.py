@@ -31,6 +31,7 @@ class ConversationState(TypedDict, total=False):
     evidence_strong: bool  # 生成前证据闸信号
     answer: str            # 确定性节点产出的答复(agent 答复走流式,不落此字段)
     steps: int             # ReAct 步数(停止条件)
+    ticket_attempted: bool # 本轮已处理一次写请求,防止模型重发再次弹确认
     tokens_used: int       # 逐步累加进 trace,供排障与 ch09 统计,不当停止条件
     suggested_actions: list  # [{"type": "transfer_human"} | {"type": "create_ticket", "draft": {...}}]
     trace: Annotated[dict, merge_dict]  # 留痕
