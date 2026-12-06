@@ -275,7 +275,7 @@ async def fetch_order(state) -> dict:
         oid = interrupt({"type": "select_order", "orders": orders})
         while not isinstance(oid, str) or oid not in offered:
             oid = interrupt({"type": "select_order", "orders": orders})
-    data = await business.query_order.ainvoke({"order_id": oid})
+    data = business.order_snapshot(oid)
     return {"order_id": oid, "order_data": data,
             "trace": {"fetch_order": {"order_id": oid}}}
 

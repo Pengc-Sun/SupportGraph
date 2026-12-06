@@ -19,6 +19,8 @@ from app.graph import runtime
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from app.tools import registry as tool_registry
+    tool_registry.scan_builtin()
     await runtime.init_graph()
     yield
     await runtime.close_graph()

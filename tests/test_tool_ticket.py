@@ -4,7 +4,7 @@ import pytest
 
 from app.db import repository as repo
 from app.db.models import Conversation, Ticket
-from app.tools.business import create_ticket
+from app.tools.builtin.tickets import create_ticket
 from app.tools.infra import execute_tool_call
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")

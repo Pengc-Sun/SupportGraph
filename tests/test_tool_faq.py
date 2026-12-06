@@ -1,6 +1,6 @@
 import pytest
 
-from app.tools.business import query_faq
+from app.tools.builtin.faq import query_faq
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -16,7 +16,7 @@ async def test_query_faq_passes_raw_keyword_strategy_category(monkeypatch):
         assert category == "退货"                 # 品类过滤转发
         return [{"id": 1, "rerank_score": 0.9, "question": "退货政策", "answer": "7 天无理由",
                  "section_path": "退货政策", "content_type": "policy", "category": "退货"}]
-    monkeypatch.setattr("app.tools.business.retrieval.search_knowledge", fake_search)
+    monkeypatch.setattr("app.tools.builtin.faq.retrieval.search_knowledge", fake_search)
     async def fake_check(q, texts): return {"useful": True, "reason": ""}
     monkeypatch.setattr("app.core.selfcheck.check_sufficient", fake_check)
     r = await query_faq.ainvoke({"keyword": "退货", "category": "退货"})
@@ -27,7 +27,7 @@ async def test_query_faq_passes_raw_keyword_strategy_category(monkeypatch):
 async def test_query_faq_miss_returns_insufficient_signal(monkeypatch):
     async def fake_search(query, **kw):
         return []
-    monkeypatch.setattr("app.tools.business.retrieval.search_knowledge", fake_search)
+    monkeypatch.setattr("app.tools.builtin.faq.retrieval.search_knowledge", fake_search)
     r = await query_faq.ainvoke({"keyword": "鞋子"})
     assert r["sufficient"] is False
     assert r["source"] == "retrieval_low_conf"

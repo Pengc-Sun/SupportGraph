@@ -17,7 +17,7 @@ from app.core import retrieval
 from app.core.llm import get_chat_model
 from app.core.prompts import FAITHFULNESS_PROMPT, RAG_ANSWER_PROMPT
 from app.kb import milvus_client
-from app.tools.business import query_faq
+from app.tools.builtin.faq import query_faq
 
 STRATEGIES = ["vector", "bm25", "hybrid", "hybrid_rerank"]
 GRADED_BUCKETS = ["A_policy", "B_model", "C_colloquial", "E_multi"]

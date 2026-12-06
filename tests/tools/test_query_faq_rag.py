@@ -1,6 +1,6 @@
 import pytest
 
-from app.tools import business
+from app.tools.builtin import faq
 
 
 @pytest.mark.asyncio
@@ -21,7 +21,7 @@ async def test_query_faq_sufficient(monkeypatch):
         return {"useful": True, "reason": "够"}
     monkeypatch.setattr("app.core.selfcheck.check_sufficient", fake_check)
 
-    out = await business.query_faq.ainvoke({"keyword": "邮费多少"})
+    out = await faq.query_faq.ainvoke({"keyword": "邮费多少"})
     assert out["sufficient"] is True
     assert out["citations"][0]["n"] == 1 and out["citations"][0]["section_path"]
     assert "[1]" in out["evidence"]
@@ -31,7 +31,7 @@ async def test_query_faq_sufficient(monkeypatch):
 async def test_query_faq_retrieval_low_conf(monkeypatch):
     async def fake_search(**kw): return []  # 无召回
     monkeypatch.setattr("app.core.retrieval.search_knowledge", lambda *a, **k: fake_search(**k))
-    out = await business.query_faq.ainvoke({"keyword": "火星车怎么买"})
+    out = await faq.query_faq.ainvoke({"keyword": "火星车怎么买"})
     assert out["sufficient"] is False and out["source"] == "retrieval_low_conf"
 
 
@@ -43,7 +43,7 @@ async def test_query_faq_self_check_fail(monkeypatch):
     monkeypatch.setattr("app.core.retrieval.search_knowledge", fake_search)
     async def fake_check(q, texts): return {"useful": False, "reason": "问型号但证据只讲运费"}
     monkeypatch.setattr("app.core.selfcheck.check_sufficient", fake_check)
-    out = await business.query_faq.ainvoke({"keyword": "Pro型号能自动铲屎吗"})
+    out = await faq.query_faq.ainvoke({"keyword": "Pro型号能自动铲屎吗"})
     assert out["sufficient"] is False and out["source"] == "self_check"
     assert "型号" in out["reason"]
 
@@ -57,7 +57,7 @@ async def test_query_faq_self_check_empty_reason_fallback(monkeypatch):
     monkeypatch.setattr("app.core.retrieval.search_knowledge", fake_search)
     async def fake_check(q, texts): return {"useful": False, "reason": ""}
     monkeypatch.setattr("app.core.selfcheck.check_sufficient", fake_check)
-    out = await business.query_faq.ainvoke({"keyword": "问题"})
+    out = await faq.query_faq.ainvoke({"keyword": "问题"})
     assert out["sufficient"] is False and out["source"] == "self_check"
     assert out["reason"] == "证据与问题不相关或缺少关键信息"
 
@@ -75,7 +75,7 @@ async def test_query_faq_mechanical_gate_low_score(monkeypatch):
         called = True
         return {"useful": True, "reason": ""}
     monkeypatch.setattr("app.core.selfcheck.check_sufficient", fake_check)
-    out = await business.query_faq.ainvoke({"keyword": "运费"})
+    out = await faq.query_faq.ainvoke({"keyword": "运费"})
     assert out["sufficient"] is False and out["source"] == "retrieval_low_conf"
     assert out["citations"] == []
     assert called is False  # 机械闸先于语义闸,自评绝不被调用
@@ -97,7 +97,7 @@ async def test_query_faq_head_tail_numbering(monkeypatch):
     async def fake_check(q, texts): return {"useful": True, "reason": ""}
     monkeypatch.setattr("app.core.selfcheck.check_sufficient", fake_check)
 
-    out = await business.query_faq.ainvoke({"keyword": "问题"})
+    out = await faq.query_faq.ainvoke({"keyword": "问题"})
     assert out["sufficient"] is True
     cits = out["citations"]
     assert [c["id"] for c in cits] == [1, 3, 2]  # 最相关首、次相关尾
@@ -117,5 +117,5 @@ async def test_query_faq_gate_order_selfcheck_never_invoked(monkeypatch):
     async def boom(q, texts):
         raise AssertionError("机械闸未拦住,语义闸不该被调用")
     monkeypatch.setattr("app.core.selfcheck.check_sufficient", boom)
-    out = await business.query_faq.ainvoke({"keyword": "无关"})
+    out = await faq.query_faq.ainvoke({"keyword": "无关"})
     assert out["sufficient"] is False and out["source"] == "retrieval_low_conf"
