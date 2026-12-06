@@ -141,3 +141,36 @@ async def test_resume_rejects_unpaused_graph(monkeypatch):
     monkeypatch.setattr(runtime, "get_graph", lambda: Graph())
     with pytest.raises(runtime.InvalidResume):
         await runtime.resume_turn(5, "1001")
+
+
+@pytest.mark.asyncio
+async def test_ticket_confirmation_resume_requires_matching_interrupt(monkeypatch):
+    class Graph:
+        async def aget_state(self, config):
+            intr = type("I", (), {"value": {"type": "confirm_ticket", "preview": {"description": "漏电"}}})()
+            return type("S", (), {"next": ("agent_tools",), "interrupts": (intr,)})()
+    async def found(cid): return object()
+    monkeypatch.setattr(runtime.repository, "get_conversation", found)
+    monkeypatch.setattr(runtime, "get_graph", lambda: Graph())
+    await runtime._check_pending_resume(5, {"confirmed": False})
+    with pytest.raises(runtime.InvalidResume):
+        await runtime._check_pending_resume(5, "1001")
+    with pytest.raises(runtime.InvalidResume):
+        await runtime._check_pending_resume(5, {"confirmed": "yes"})
+
+
+@pytest.mark.asyncio
+async def test_stream_turn_emits_ticket_preview(monkeypatch):
+    async def fake_create(uid): return 9
+    async def fake_append(cid, role, content=None, **kw): return 1
+    monkeypatch.setattr(runtime.repository, "create_conversation", fake_create)
+    monkeypatch.setattr(runtime.repository, "append_message", fake_append)
+    class Intr:
+        value = {"type": "confirm_ticket", "preview": {"ticket_type": "售后", "description": "漏电"}}
+    class Graph:
+        async def astream(self, inp, config, stream_mode=None):
+            yield ("updates", {"__interrupt__": (Intr(),)})
+    monkeypatch.setattr(runtime, "get_graph", lambda: Graph())
+    events = [event async for event in runtime.stream_turn("u", "建工单", None)]
+    assert events == [{"type": "interrupt", "kind": "confirm_ticket", "conversation_id": 9,
+                       "preview": {"ticket_type": "售后", "description": "漏电"}}]

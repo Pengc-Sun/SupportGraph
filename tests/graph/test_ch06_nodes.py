@@ -18,6 +18,15 @@ async def test_classify_intent_writes_confidence_and_route(monkeypatch):
     assert out["trace"]["intent_confidence"] == 0.83     # 不覆盖 confidence_check 的 confidence 键
 
 
+@pytest.mark.asyncio
+async def test_human_followup_intent_routes_to_agent(monkeypatch):
+    async def fake_classify(query, history=""):
+        return {"intent": "人工", "confidence": 0.96}
+    monkeypatch.setattr(nodes.intent_mod, "classify", fake_classify)
+    out = await nodes.classify_intent({"messages": [HumanMessage("帮我建个工单")]})
+    assert out["route"] == "business"
+
+
 def test_get_chat_model_honors_model_override():
     from app.core.llm import get_chat_model
     m = get_chat_model(model="test-model")

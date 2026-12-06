@@ -30,3 +30,22 @@ def test_create_ticket_action_rejects_bad_type(client):
     r = client.post("/api/actions/create-ticket", json={
         "conversation_id": 5, "description": "x", "ticket_type": "乱填"})
     assert r.status_code == 422
+
+
+def test_resume_requires_exactly_one_decision(client):
+    assert client.post("/api/actions/resume", json={"conversation_id": 5}).status_code == 400
+    assert client.post("/api/actions/resume", json={
+        "conversation_id": 5, "order_id": "1001", "confirmed": True}).status_code == 400
+
+
+def test_resume_forwards_ticket_confirmation(client, monkeypatch):
+    from app.graph import runtime
+    seen = []
+    async def fake_resume(cid, decision):
+        seen.append((cid, decision))
+        yield {"type": "done", "conversation_id": cid}
+    monkeypatch.setattr(runtime, "stream_resume", fake_resume)
+    r = client.post("/api/actions/resume", json={"conversation_id": 5, "confirmed": False})
+    assert r.status_code == 200
+    assert seen == [(5, {"confirmed": False})]
+    assert '"event": "done"' in r.text

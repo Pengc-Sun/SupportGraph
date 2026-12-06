@@ -17,7 +17,7 @@ async def main():
         ok = bool(a.get("answer")) and not a.get("tool_calls")
         print("闲聊固定出口:","PASS" if ok else "FAIL"); passed += ok; failed += not ok
         b = await ask("我要退款")
-        orders = b.get("interrupt") or []
+        orders = (b.get("interrupt") or {}).get("orders", [])
         ok = bool(orders) and bool(b.get("conversation_id"))
         print("缺单暂停与选择列表:","PASS" if ok else "FAIL"); passed += ok; failed += not ok
         if ok:

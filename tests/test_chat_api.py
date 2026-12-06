@@ -61,6 +61,17 @@ async def test_chat_stream_includes_actions(client, monkeypatch):
     assert payloads[-1] == {"event": "done", "conversation_id": 5}
 
 
+async def test_chat_stream_forwards_ticket_preview(client, monkeypatch):
+    async def fake_stream(user_id, message, conversation_id):
+        yield {"type": "interrupt", "kind": "confirm_ticket", "conversation_id": 5,
+               "preview": {"ticket_type": "售后", "description": "漏电"}}
+    monkeypatch.setattr(runtime, "stream_turn", fake_stream)
+    r = await client.post("/api/chat", json={"user_id": "u1", "message": "帮我建工单"})
+    payloads = [json.loads(data) for _, data in parse_sse(r.text) if data != "[DONE]"]
+    assert payloads[0] == {"event": "interrupt", "kind": "confirm_ticket", "conversation_id": 5,
+                           "preview": {"ticket_type": "售后", "description": "漏电"}}
+
+
 async def test_chat_tool_path_streams_tool_delta_done(client, monkeypatch):
     record = []
     events = [

@@ -1,4 +1,4 @@
-"""意图四件套标注评估:八类判对率 + confidence 可解析 + 怪问题落其他 + 多轮漂移。需上游可用。
+"""意图四件套标注评估:九类判对率 + confidence 可解析 + 怪问题落其他 + 多轮漂移。需上游可用。
 用法:.venv/bin/python -m scripts.eval_intent"""
 import asyncio
 
@@ -12,6 +12,7 @@ SAMPLES = [
     ("我的猫爬架坏了能保修吗", "售后"), ("换新进度到哪了", "售后"),
     ("你们这什么破服务,我要投诉", "投诉"), ("太差了给我个说法", "投诉"),
     ("你好呀", "闲聊"), ("今天天气不错", "闲聊"),
+    ("帮我建个工单", "人工"), ("猫砂盆漏电了,帮我建个工单跟进", "人工"),
     ("帮我写一段 Python 代码", "其他"), ("阿斯顿发发", "其他"),
 ]
 
@@ -23,7 +24,7 @@ async def main():
         got = r.get("intent")
         conf = r.get("confidence")
         ok = got == expect
-        json_ok = got in ("物流", "订单", "商品咨询", "退款退货", "售后", "投诉", "闲聊", "其他") \
+        json_ok = got in ("物流", "订单", "商品咨询", "退款退货", "售后", "投诉", "人工", "闲聊", "其他") \
             and isinstance(conf, float) and 0.0 <= conf <= 1.0
         bad_json += not json_ok
         passed += ok

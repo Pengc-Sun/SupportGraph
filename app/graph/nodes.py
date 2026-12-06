@@ -177,21 +177,26 @@ async def main_agent(state, config=None) -> dict:
 
 
 async def agent_tools(state) -> dict:
-    """ReAct 行动步:执行工具并回灌结果。create_ticket 拦截为『提议』——不写库,
-    转成前端可选项,并回一条合成 ToolMessage 让模型收敛(真正写库在按钮端点)。"""
+    """Execute tool calls; a ticket write requires a LangGraph confirmation interrupt."""
     last = state["messages"][-1]
+    cid = state.get("conversation_id", 0)
     specs = {spec.name: spec for spec in await registry.get_all_specs()}
+
+    ticket_calls = [tc for tc in last.tool_calls if tc["name"] == "create_ticket"]
+    decision = None
+    ticket_spec = specs.get("create_ticket")
+    if ticket_calls and ticket_spec is not None:
+        first_args = dict(ticket_calls[0].get("args") or {})
+        if engine.validate_args(ticket_spec, first_args) is None:
+            decision = interrupt({"type": "confirm_ticket", "preview": {
+                "ticket_type": first_args["ticket_type"],
+                "description": first_args["description"],
+            }})
+
     tool_msgs = []
     actions = list(state.get("suggested_actions", []))
     for tc in last.tool_calls:
-        if tc["name"] == "create_ticket":
-            draft = {"description": tc["args"].get("description", ""),
-                     "ticket_type": tc["args"].get("ticket_type", "咨询")}
-            actions.append({"type": "create_ticket", "draft": draft})
-            tool_msgs.append(ToolMessage(
-                content="已把『建工单』选项交给用户自行确认。请用一句话简要说明并停止,不要再调用任何工具。",
-                tool_call_id=tc["id"], name="create_ticket"))
-        elif tc["name"] == "submit_refund":
+        if tc["name"] == "submit_refund":
             if (state.get("route") != "refund_flow" or not state.get("evidence_strong")
                     or tc["args"].get("order_id") != state.get("order_id")):
                 tool_msgs.append(ToolMessage(content="无法为该订单提供退款入口，请联系人工客服。",
@@ -203,8 +208,19 @@ async def agent_tools(state) -> dict:
             tool_msgs.append(ToolMessage(
                 content="已把『提交退款工单』选项交给用户确认。请用一句话说明这一单可以退款并停止,不要再调用任何工具。",
                 tool_call_id=tc["id"], name="submit_refund"))
+        elif tc["name"] == "create_ticket" and decision is not None:
+            if tc is ticket_calls[0]:
+                confirmed = isinstance(decision, dict) and decision.get("confirmed") is True
+                run = await engine.execute_tool_call(
+                    tc, cid, specs, confirmed=confirmed,
+                    deny_note=None if confirmed else "用户取消了本次工单预览,请勿再次发起,除非用户重新明确要求。")
+                tool_msgs.append(run.tool_message)
+            else:
+                tool_msgs.append(ToolMessage(
+                    content="一次只处理一个建工单请求,本次调用已忽略。",
+                    tool_call_id=tc["id"], name="create_ticket", status="error"))
         else:
-            run = await engine.execute_tool_call(tc, state.get("conversation_id", 0), specs)
+            run = await engine.execute_tool_call(tc, cid, specs)
             tool_msgs.append(run.tool_message)
     out = {"messages": tool_msgs}
     if actions:

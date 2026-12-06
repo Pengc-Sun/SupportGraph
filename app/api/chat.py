@@ -36,7 +36,7 @@ async def chat(req: ChatRequest):
                 elif ev["type"] == "actions":
                     yield _sse({"event": "actions", "items": ev["items"]})
                 elif ev["type"] == "interrupt":
-                    yield _sse({"event": "interrupt", "kind": ev["kind"], "orders": ev["orders"], "conversation_id": ev["conversation_id"]})
+                    yield _sse({"event": "interrupt", **{k: v for k, v in ev.items() if k != "type"}})
                 elif ev["type"] == "done":
                     yield _sse({"event": "done", "conversation_id": ev["conversation_id"]})
         except runtime.ConversationNotFound:

@@ -58,10 +58,13 @@ from app.schemas.actions import ResumeRequest
 from app.api.chat import _sse
 @router.post("/api/actions/resume")
 async def resume_action(req: ResumeRequest):
-    """订单选择器点选后续跑暂停的退款子流程(SSE,事件与 /api/chat 同构)。"""
+    """Resume a paused order selection or ticket confirmation."""
+    if (req.order_id is None) == (req.confirmed is None):
+        raise HTTPException(status_code=400, detail="order_id 与 confirmed 必须且只能传一个")
+    resume_value = req.order_id if req.order_id is not None else {"confirmed": req.confirmed}
     async def event_stream() -> AsyncIterator[str]:
         try:
-            async for ev in runtime.stream_resume(req.conversation_id, req.order_id):
+            async for ev in runtime.stream_resume(req.conversation_id, resume_value):
                 if ev["type"] == "tool":
                     yield _sse({"event": "tool", "name": ev["name"]})
                 elif ev["type"] == "delta":
@@ -71,12 +74,12 @@ async def resume_action(req: ResumeRequest):
                 elif ev["type"] == "actions":
                     yield _sse({"event": "actions", "items": ev["items"]})
                 elif ev["type"] == "interrupt":
-                    yield _sse({"event": "interrupt", "kind": ev["kind"], "orders": ev["orders"], "conversation_id": ev["conversation_id"]})
+                    yield _sse({"event": "interrupt", **{k: v for k, v in ev.items() if k != "type"}})
                 elif ev["type"] == "done":
                     yield _sse({"event": "done", "conversation_id": ev["conversation_id"]})
         except runtime.InvalidResume:
             yield "event: error\n"
-            yield _sse({"message": "订单选择已失效，请重新发起退款申请"})
+            yield _sse({"message": "确认操作已失效，请重新发起请求"})
             return
         except runtime.ConversationNotFound:
             yield "event: error\n"

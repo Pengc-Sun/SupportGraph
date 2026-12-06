@@ -9,12 +9,12 @@ from app.core.prompts import INTENT_CLASSIFY_PROMPT
 
 logger = logging.getLogger(__name__)
 
-INTENTS = ("物流", "订单", "商品咨询", "退款退货", "售后", "投诉", "闲聊", "其他")
+INTENTS = ("物流", "订单", "商品咨询", "退款退货", "售后", "投诉", "人工", "闲聊", "其他")
 
 
 class _Intent(BaseModel):
-    intent: Literal["物流", "订单", "商品咨询", "退款退货", "售后", "投诉", "闲聊", "其他"] = Field(
-        description="八类意图之一"
+    intent: Literal["物流", "订单", "商品咨询", "退款退货", "售后", "投诉", "人工", "闲聊", "其他"] = Field(
+        description="九类意图之一"
     )
 
     confidence: float = Field(ge=0.0, le=1.0)
@@ -31,7 +31,7 @@ def _chain():
 
 
 async def classify(query: str, history: str = "") -> dict:
-    """单标签八类意图。扁平单字段避开上游嵌套 502;越界/异常回退其他(最保守出口)。
+    """单标签九类意图。扁平单字段避开上游嵌套 502;越界/异常回退其他(最保守出口)。
 
     宽容解析(Ruling 17):parsed=None 时忽略工具名,直接校验 raw.tool_calls[0]["args"];
     彻底失败或上游异常 → 回退 "闲聊"。

@@ -85,10 +85,10 @@ async def run_turn(user_id, message, conversation_id) -> dict:
     msg_id = await repository.append_message(cid, "user", content=message)
     config = {"configurable": {"thread_id": str(cid)}}
     final = await get_graph().ainvoke(_graph_input(user_id, message, cid, msg_id, summary, upto, layer1), config)
-    if not _interrupt_orders(final):
+    if not _interrupt_payload(final):
         await settle_layers(cid, final, upto, layer1)
         await summarizer.maybe_schedule_summary(cid)
-    return {"conversation_id": cid, "state": final, "interrupt": _interrupt_orders(final)}
+    return {"conversation_id": cid, "state": final, "interrupt": _interrupt_payload(final)}
 
 
 async def _stream_events(cid: int, stream_source) -> AsyncIterator[dict]:
@@ -105,8 +105,12 @@ async def _stream_events(cid: int, stream_source) -> AsyncIterator[dict]:
         elif mode == "updates":
             if "__interrupt__" in chunk:
                 payload = chunk["__interrupt__"][0].value
-                yield {"type": "interrupt", "kind": payload.get("type", ""),
-                       "orders": payload.get("orders", []), "conversation_id": cid}
+                event = {"type": "interrupt", "kind": payload.get("type", ""),
+                         "conversation_id": cid}
+                for key in ("orders", "preview"):
+                    if payload.get(key) is not None:
+                        event[key] = payload[key]
+                yield event
                 return
             for node, upd in chunk.items():
                 if not isinstance(upd, dict):
@@ -139,19 +143,28 @@ async def stream_turn(user_id, message, conversation_id) -> AsyncIterator[dict]:
         await summarizer.maybe_schedule_summary(cid)
 
 
-async def _check_pending_order(conversation_id: int, resume_value: str) -> None:
+async def _check_pending_resume(conversation_id: int, resume_value) -> None:
     config = {"configurable": {"thread_id": str(conversation_id)}}
     snap = await get_graph().aget_state(config)
     interrupts = getattr(snap, "interrupts", ()) if snap else ()
-    orders = interrupts[0].value.get("orders", []) if interrupts else []
-    if not snap or "fetch_order" not in snap.next or resume_value not in {o.get("order_id") for o in orders}:
-        raise InvalidResume("没有待选择的订单")
+    if not snap or not interrupts:
+        raise InvalidResume("没有待确认的操作")
+    payload = interrupts[0].value
+    if (isinstance(resume_value, str) and "fetch_order" in snap.next
+            and payload.get("type", "select_order") == "select_order"
+            and resume_value in {o.get("order_id") for o in payload.get("orders", [])}):
+        return
+    if (isinstance(resume_value, dict) and "agent_tools" in snap.next
+            and payload.get("type") == "confirm_ticket"
+            and type(resume_value.get("confirmed")) is bool):
+        return
+    raise InvalidResume("当前会话没有匹配的待确认操作")
 
 async def stream_resume(conversation_id: int, resume_value) -> AsyncIterator[dict]:
-    """前端点选订单后续跑同一会话的暂停流。"""
+    """Resume a pending order selection or ticket confirmation."""
     if await repository.get_conversation(conversation_id) is None:
         raise ConversationNotFound(conversation_id)
-    await _check_pending_order(conversation_id, resume_value)
+    await _check_pending_resume(conversation_id, resume_value)
     completed = False
     async for ev in _stream_events(conversation_id, Command(resume=resume_value)):
         completed = ev.get("type") == "done"
@@ -162,11 +175,11 @@ async def stream_resume(conversation_id: int, resume_value) -> AsyncIterator[dic
                             getattr(conv, "layer1_from_msg_id", None) or 0)
         await summarizer.maybe_schedule_summary(conversation_id)
 
-def _interrupt_orders(state: dict):
+def _interrupt_payload(state: dict):
     intr = state.get("__interrupt__")
     if not intr:
         return None
-    return intr[0].value.get("orders")
+    return intr[0].value
 
 
 async def resume_turn(conversation_id: int, resume_value) -> dict:
@@ -174,15 +187,15 @@ async def resume_turn(conversation_id: int, resume_value) -> dict:
     if await repository.get_conversation(conversation_id) is None:
         raise ConversationNotFound(conversation_id)
     config = {"configurable": {"thread_id": str(conversation_id)}}
-    await _check_pending_order(conversation_id, resume_value)
+    await _check_pending_resume(conversation_id, resume_value)
     final = await get_graph().ainvoke(Command(resume=resume_value), config)
-    if not _interrupt_orders(final):
+    if not _interrupt_payload(final):
         conv = await repository.get_conversation(conversation_id)
         await settle_layers(conversation_id, final, getattr(conv, "summary_upto_msg_id", None) or 0,
                             getattr(conv, "layer1_from_msg_id", None) or 0)
         await summarizer.maybe_schedule_summary(conversation_id)
     return {"conversation_id": conversation_id, "state": final,
-            "interrupt": _interrupt_orders(final)}
+            "interrupt": _interrupt_payload(final)}
 
 
 async def settle_layers(cid: int, state: dict | None, summary_upto: int,

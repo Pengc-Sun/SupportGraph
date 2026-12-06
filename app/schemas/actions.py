@@ -25,4 +25,5 @@ class CreateRefundResponse(BaseModel):
 
 class ResumeRequest(BaseModel):
     conversation_id: int
-    order_id: str = Field(min_length=1)
+    order_id: str | None = Field(default=None, min_length=1)
+    confirmed: bool | None = None
