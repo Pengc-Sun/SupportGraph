@@ -1,1 +1,101 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>审核工作台</title><body>审核工作台施工中</body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>飞轮待审队列 · 知行客服</title>
+<link rel="stylesheet" href="/static/acceptance.css">
+<style>
+.page-head{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap}
+.page-head h1{font-size:22px}.page-head p{font-size:13px;color:var(--sub)}
+.controls{display:flex;gap:8px;align-items:center}.controls select{min-width:110px}
+.gates{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.gates div{border:1px solid var(--line);border-radius:9px;background:#fafbfc;padding:11px}
+.gates b{display:block}.gates span{font-size:12px;color:var(--sub)}
+.scroll{overflow-x:auto}.review-table{min-width:800px}.review-table td{padding:11px!important}
+.review-table tr.item{cursor:pointer}.review-table tr.item:hover td{background:var(--brand-soft)}
+.question{font-weight:600;max-width:360px}.answer-preview{color:var(--sub);max-width:320px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.actions{display:flex;gap:6px;white-space:nowrap}.count{font-weight:700;font-variant-numeric:tabular-nums}
+.detail-row td{background:#fcfcfd;padding:16px!important}.detail{border-left:3px solid var(--brand);padding-left:15px}
+.detail h3{font-size:14px}.detail-tip{font-size:12px;color:var(--sub);margin-bottom:12px}
+.raw{border:1px solid var(--line);border-radius:9px;background:#fff;padding:12px;margin:8px 0}
+.raw-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.raw-head time{color:var(--sub);font-size:12px;margin-left:auto}
+.raw-reason{font-size:12px;color:var(--sub);overflow-wrap:anywhere}.snapshot{margin-top:10px}
+.snapshot-label{font-size:12px;font-weight:600;color:var(--sub)}.snapshot-card{border:1px solid var(--line);border-radius:8px;padding:9px;margin-top:6px;background:#fafbfc}
+.snapshot-card .path{font-size:11px;color:var(--sub)}.snapshot-card .ev-q{font-weight:600;font-size:12.5px}.snapshot-card .ev-a{font-size:12.5px;white-space:pre-wrap;overflow-wrap:anywhere}
+.score{display:flex;gap:6px;align-items:center;margin-top:5px;color:var(--brand);font-size:11px;font-weight:700}.score-track{width:100px;height:6px;border-radius:9px;background:#ffe3d5;overflow:hidden}.score-track i{display:block;height:100%;background:var(--brand)}
+.empty{text-align:center;padding:32px!important;color:var(--sub)}
+.modal-mask{position:fixed;inset:0;z-index:60;background:rgba(31,35,41,.45);display:none;align-items:center;justify-content:center;padding:20px}.modal-mask.open{display:flex}
+.modal{width:min(560px,100%);background:#fff;border:1px solid var(--line);border-radius:12px;padding:22px;box-shadow:0 18px 70px rgba(0,0,0,.17)}.modal h2{font-size:17px}.modal-question{font-weight:600;margin:10px 0}.modal textarea{min-height:125px;font-family:inherit;font-size:13px}.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+@media(max-width:700px){.gates{grid-template-columns:1fr}.page-head h1{font-size:19px}}
+</style>
+</head>
+<body>
+<script src="/static/admin.js"></script>
+<main>
+  <div class="page-head">
+    <div><h1>飞轮待审队列</h1><p>把低置信问题整理成可审核、可写回的知识缺口。</p></div>
+    <div class="controls"><label for="status">状态</label><select id="status">
+      <option value="待审">待审</option><option value="通过">通过</option><option value="驳回">驳回</option><option value="">全部</option>
+    </select><button class="btn" id="refresh" type="button">刷新</button></div>
+  </div>
+  <section class="panel" aria-label="审核要点">
+    <h2>审核前先过三道闸</h2><p class="p-sub">示例答案只是起点，通过前请核对真实政策。</p>
+    <div class="gates">
+      <div><b>① 垃圾过滤</b><span>乱输入、测试胡打、不当言论，直接驳回。</span></div>
+      <div><b>② 时效</b><span>活动截止等强时效问题不沉淀，直接驳回。</span></div>
+      <div><b>③ 频次</b><span>低频冷门问题不值得占库，可驳回。</span></div>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>问题列表 <span id="count" class="muted"></span></h2>
+    <p class="p-sub">按出现次数排序。点问题查看原话和当时检索到的证据。</p>
+    <div class="scroll"><table class="tb review-table">
+      <thead><tr><th>标准化问题</th><th>出现次数</th><th>示例答案</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody id="items"><tr><td colspan="5" class="empty">加载中…</td></tr></tbody>
+    </table></div>
+  </section>
+</main>
+<div class="modal-mask" id="approve-mask" role="dialog" aria-modal="true" aria-labelledby="approve-title">
+  <div class="modal"><h2 id="approve-title">审核通过并写回知识库</h2>
+    <p class="muted">请核对并编辑答案。确认后会写入知识库并向量化。</p>
+    <p class="modal-question" id="approve-question"></p>
+    <label for="approved-answer">核准答案</label><textarea id="approved-answer" placeholder="请输入忠于实际政策的答案"></textarea>
+    <div class="modal-actions"><button type="button" class="btn" id="approve-cancel">取消</button><button type="button" class="btn primary" id="approve-confirm">确认通过</button></div>
+  </div>
+</div>
+<div id="toast-box" aria-live="polite"></div>
+<script>
+"use strict";
+mountAdminNav("review");
+const itemsEl=document.getElementById("items"),statusEl=document.getElementById("status");
+const mask=document.getElementById("approve-mask"),answerEl=document.getElementById("approved-answer"),confirmEl=document.getElementById("approve-confirm");
+let items=[],approving=null,busy=false;
+function esc(v){return String(v??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");}
+async function api(path,options){const r=await fetch(path,options);let d={};try{d=await r.json();}catch(_){}if(!r.ok)throw Error(d.detail||`请求失败 (${r.status})`);return d;}
+function toast(message,error=false){const node=document.createElement("div");node.className="toast"+(error?" err":"");node.textContent=message;document.getElementById("toast-box").appendChild(node);setTimeout(()=>node.remove(),5500);}
+function pill(value){const kind=value==="待审"?"warn":value==="通过"?"ok":"mute";return `<span class="pill ${kind}">${esc(value)}</span>`;}
+function sourcePill(value){const entry={retrieval_low_conf:["检索置信度低","warn"],self_check:["模型自评不足","info"],user_feedback:["用户反馈","err"]}[value]||[value||"未知来源","mute"];return `<span class="pill ${entry[1]}">${esc(entry[0])}</span>`;}
+function render(){document.getElementById("count").textContent=`· ${items.length} 项`;if(!items.length){itemsEl.innerHTML='<tr><td colspan="5" class="empty">当前筛选下没有问题</td></tr>';return;}
+  itemsEl.innerHTML=items.map(x=>`<tr class="item" data-id="${x.id}" tabindex="0" aria-label="查看 ${esc(x.normalized_question)} 的详情">
+  <td class="question">${esc(x.normalized_question)}</td><td><span class="count">${x.occurrence_count}</span> ${x.occurrence_count>=3?'<span class="pill warn">高频</span>':""}</td>
+  <td class="answer-preview" title="${esc(x.ai_suggested_answer||"")}">${esc(x.ai_suggested_answer||"—")}</td><td>${pill(x.review_status)}</td>
+  <td><div class="actions">${x.review_status==="待审"?`<button class="btn mini primary" data-action="approve" data-id="${x.id}">通过</button><button class="btn mini danger" data-action="reject" data-id="${x.id}">驳回</button>`:"—"}</div></td></tr>
+  <tr class="detail-row" data-detail="${x.id}" hidden><td colspan="5"><div class="detail">加载详情…</div></td></tr>`).join("");}
+async function load(){itemsEl.innerHTML='<tr><td colspan="5" class="empty">加载中…</td></tr>';try{const query=statusEl.value?"?status="+encodeURIComponent(statusEl.value):"";items=(await api("/api/review/queue"+query)).items||[];render();}catch(e){itemsEl.innerHTML=`<tr><td colspan="5" class="empty err-text">${esc(e.message)}</td></tr>`;toast(e.message,true);}}
+function snapshotHtml(chunks){if(!chunks?.length)return '<p class="muted">该入口未走检索，无快照</p>';return chunks.map(c=>{const score=Number(c.rerank_score||0),width=Math.max(0,Math.min(100,score*100));return `<div class="snapshot-card"><div class="path">${esc(c.section_path||"未标注来源")}</div><div class="ev-q">${esc(c.question)}</div><div class="ev-a">${esc(c.answer)}</div><div class="score"><span>${score.toFixed(3)}</span><span class="score-track"><i style="width:${width}%"></i></span></div></div>`;}).join("");}
+function detailHtml(d){const raws=d.raws||[];return `<h3>归并原话 · ${raws.length} 条</h3><p class="detail-tip">对着快照判断：知识库真缺这块，还是有但没检到。</p>`+(raws.length?raws.map(r=>`<article class="raw"><div class="raw-head">${sourcePill(r.source)}<strong>${esc(r.raw_question)}</strong><time>${esc(r.created_at?new Date(r.created_at).toLocaleString("zh-CN"):"")}</time></div>${r.reason?`<div class="raw-reason">原因：${esc(r.reason)}</div>`:""}<div class="snapshot"><div class="snapshot-label">召回片段快照</div>${snapshotHtml(r.retrieved_chunks)}</div></article>`).join(""):'<p class="muted">暂无归并原话</p>');}
+async function toggle(id){const row=itemsEl.querySelector(`[data-detail="${id}"]`);if(!row)return;if(!row.hidden){row.hidden=true;return;}row.hidden=false;try{row.querySelector(".detail").innerHTML=detailHtml(await api(`/api/review/${id}`));}catch(e){row.querySelector(".detail").textContent=e.message;}}
+function openApprove(id){approving=items.find(x=>x.id===id);if(!approving)return;document.getElementById("approve-question").textContent=approving.normalized_question;answerEl.value=approving.ai_suggested_answer||"";mask.classList.add("open");answerEl.focus();}
+function closeApprove(){if(!busy){mask.classList.remove("open");approving=null;}}
+async function approve(){const answer=answerEl.value.trim();if(!approving||busy)return;if(!answer){toast("请填写核准答案",true);return;}busy=true;confirmEl.disabled=true;try{await api(`/api/review/${approving.id}/approve`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({approved_answer:answer})});toast("已写回知识库，下次同类问题可直接检索命中");mask.classList.remove("open");approving=null;await load();}catch(e){toast(e.message,true);}finally{busy=false;confirmEl.disabled=false;}}
+async function reject(id,button){if(busy)return;busy=true;button.disabled=true;try{await api(`/api/review/${id}/reject`,{method:"POST"});toast("已驳回，此条不再进入待审队列");await load();}catch(e){toast(e.message,true);button.disabled=false;}finally{busy=false;}}
+itemsEl.addEventListener("click",e=>{const button=e.target.closest("button[data-action]");if(button){const id=Number(button.dataset.id);if(button.dataset.action==="approve")openApprove(id);else reject(id,button);return;}const row=e.target.closest("tr.item");if(row)toggle(Number(row.dataset.id));});
+itemsEl.addEventListener("keydown",e=>{if((e.key==="Enter"||e.key===" ")&&e.target.matches("tr.item")){e.preventDefault();toggle(Number(e.target.dataset.id));}});
+document.getElementById("refresh").addEventListener("click",load);statusEl.addEventListener("change",load);
+document.getElementById("approve-cancel").addEventListener("click",closeApprove);confirmEl.addEventListener("click",approve);
+mask.addEventListener("click",e=>{if(e.target===mask)closeApprove();});document.addEventListener("keydown",e=>{if(e.key==="Escape")closeApprove();});
+load();
+</script>
+</body>
+</html>

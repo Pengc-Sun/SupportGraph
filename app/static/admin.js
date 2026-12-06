@@ -16,6 +16,7 @@
       { title: "⑥ 最近入库", href: "#recent" },
     ] },
     { key: "rageval", title: "RAG 评估", path: "/rag-eval", subs: [] },
+    { key: "review", title: "飞轮审核", path: "/review", subs: [] },
     { key: "chat", title: "聊天页", path: "/", subs: [] },
   ];
 
