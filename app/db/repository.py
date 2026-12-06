@@ -13,6 +13,7 @@ from app.db.models import (
     Message,
     QaExtractionStaging,
     Ticket,
+    ToolAuditLog,
 )
 from app.config import settings
 
@@ -403,3 +404,27 @@ async def list_conversations(user_id: str, limit: int = 50) -> list[dict]:
             items.append({"id": conv.id, "preview": (last or "新对话")[:60],
                           "has_summary": bool(conv.summary)})
         return items
+
+
+async def insert_tool_audit(
+    conversation_id: int | None,
+    tool_call_id: str | None,
+    tool_name: str,
+    tool_source: str,
+    mcp_server: str | None,
+    arguments: dict | None,
+    result_summary: str | None,
+    status: str,
+    error_message: str | None,
+    retry_count: int,
+    duration_ms: int | None,
+) -> None:
+    """Persist a tool call audit row; callers handle audit failures separately."""
+    async with db.async_session() as session:
+        session.add(ToolAuditLog(
+            conversation_id=conversation_id, tool_call_id=tool_call_id,
+            tool_name=tool_name, tool_source=tool_source, mcp_server=mcp_server,
+            arguments=arguments, result_summary=result_summary, status=status,
+            error_message=error_message, retry_count=retry_count, duration_ms=duration_ms,
+        ))
+        await session.commit()

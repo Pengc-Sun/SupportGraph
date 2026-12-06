@@ -55,4 +55,12 @@ class Settings(BaseSettings):
     summary_base_url: str = ""
     summary_api_key: str = ""
 
+    # ch08 工具注册、执行与 MCP 连接
+    mcp_logistics_url: str = "http://127.0.0.1:8101/mcp"
+    mcp_aftersales_url: str = "http://127.0.0.1:8102/mcp"
+    tool_default_timeout: float = 5.0
+    mcp_tool_timeout: float = 10.0
+    tool_max_retries: int = 2
+    demo_ticket_delay_seconds: float = 0.0
+
 settings = Settings()
