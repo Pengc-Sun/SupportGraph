@@ -29,6 +29,9 @@ class ConversationState(TypedDict, total=False):
     evidence: str          # 知识路编号证据文本
     citations: list        # 引用 chunk(前端可点)
     evidence_strong: bool  # 生成前证据闸信号
+    evidence_confidence: float  # 本轮检索证据总分
+    fallback_source: str        # retrieval_low_conf | self_check
+    retrieved_snapshot: list    # 召回 Top3 快照,供落池和反馈回捞
     answer: str            # 确定性节点产出的答复(agent 答复走流式,不落此字段)
     steps: int             # ReAct 步数(停止条件)
     ticket_attempted: bool # 本轮已处理一次写请求,防止模型重发再次弹确认

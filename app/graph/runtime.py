@@ -89,6 +89,7 @@ def _graph_input(user_id: str, message: str, cid: int, msg_id: int = 0,
             "layer1_from_msg_id": layer1_from,
             "resolved_query": "", "intent_confidence": 0.0, "order_id": "", "order_data": {},
             "answer": "", "evidence": "", "citations": [], "evidence_strong": False,
+            "evidence_confidence": 0.0, "fallback_source": "", "retrieved_snapshot": [],
             "suggested_actions": [], "steps": 0, "ticket_attempted": False, "tokens_used": 0,
             "trace": {"__reset__": True}}
 

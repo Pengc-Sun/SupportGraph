@@ -27,8 +27,9 @@ async def test_complaint_reply_offers_two_actions():
 async def test_fallback_reply_records_low_confidence(monkeypatch):
     calls = {}
 
-    async def fake_insert(conversation_id, raw_question, source, reason):
-        calls.update(conversation_id=conversation_id, raw=raw_question, source=source)
+    async def fake_insert(conversation_id, raw_question, source, reason, retrieved_chunks=None):
+        calls.update(conversation_id=conversation_id, raw=raw_question,
+                     source=source, chunks=retrieved_chunks)
         return 1
 
     monkeypatch.setattr(nodes.repository, "insert_low_confidence", fake_insert)
@@ -39,3 +40,4 @@ async def test_fallback_reply_records_low_confidence(monkeypatch):
     assert out["answer"] == nodes.FALLBACK_REPLY
     assert calls["source"] == "retrieval_low_conf"
     assert calls["conversation_id"] == 3
+    assert calls["chunks"] is None

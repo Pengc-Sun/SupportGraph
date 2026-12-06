@@ -10,6 +10,7 @@ from app.core import coref, memory
 from app.core import intent as intent_mod
 from app.core import query_understanding, retrieval, selfcheck
 from app.core.llm import get_chat_model
+from app.core.confidence import compute_evidence_confidence, snapshot_from_hits
 from app.core.observability import tag_intent
 from app.core.prompts import (
     AGENT_SYSTEM, CHITCHAT_REPLY_TEXT, COMPLAINT_REPLY_TEXT, FALLBACK_REPLY_TEXT,
@@ -43,12 +44,20 @@ async def complaint_reply(state) -> dict:
 
 
 async def fallback_reply(state) -> dict:
-    """置信度兜底:证据弱回兜底话术,并把问题落低置信池留给数据飞轮。"""
-    reason = f"检索证据不足(top={state.get('trace', {}).get('evidence_top', 0):.3f})"
+    """Return a safe answer and retain the evidence for review."""
+    source = state.get("fallback_source") or "retrieval_low_conf"
+    trace = state.get("trace") or {}
+    reason = (f"evidence_confidence={state.get('evidence_confidence', 0.0):.3f} "
+              f"signals={json.dumps(trace.get('confidence_signals') or {}, ensure_ascii=False)}")
+    if source == "self_check":
+        reason += f" self_check={trace.get('self_check', '')}"
     await repository.insert_low_confidence(
-        state.get("conversation_id"), _user_text(state), "retrieval_low_conf", reason
+        state.get("conversation_id"), _user_text(state), source, reason,
+        retrieved_chunks=state.get("retrieved_snapshot") or None,
     )
-    return {"answer": FALLBACK_REPLY, "trace": {"route": "fallback"}}
+    return {"answer": FALLBACK_REPLY,
+            "suggested_actions": [{"type": "transfer_human"}],
+            "trace": {"route": "fallback"}}
 
 
 async def resolve_reference(state) -> dict:
@@ -78,31 +87,37 @@ async def classify_intent(state) -> dict:
 
 
 async def retrieve_knowledge(state) -> dict:
-    """知识类强制检索(复用 ch03/04 检索器):产出编号证据 + 证据强弱信号。
-    复刻 query_faq 的两道生成前证据闸(检索分闸 + 自评闸),但把结果落进 State。"""
+    """Retrieve evidence, score it, then check semantic sufficiency."""
     query_raw = _user_text(state)
     u = await query_understanding.understand(query_raw)
     query = u["standard"]
-
+    bm25_text = query + (" " + " ".join(u["expanded"]) if u["expanded"] else "")
     try:
-        hits = await retrieval.search_knowledge(query, strategy="hybrid_rerank")
+        hits = await retrieval.search_knowledge(
+            query, strategy="hybrid_rerank", bm25_text=bm25_text)
     except Exception:
         logger.warning("知识检索暂不可用，执行证据不足兜底", exc_info=True)
-        return {"evidence_strong": False,
-                "trace": {"forced_rag": True, "evidence_top": 0.0, "unavailable": True}}
-    top = hits[0]["rerank_score"] if hits else 0.0
+        hits = []
+        unavailable = True
+    else:
+        unavailable = False
+    conf = compute_evidence_confidence(hits)
+    base = {"evidence_confidence": conf.score,
+            "retrieved_snapshot": snapshot_from_hits(hits)}
+    trace = {"forced_rag": True, "evidence_confidence": conf.score,
+             "confidence_signals": conf.signals}
+    if unavailable:
+        trace["unavailable"] = True
+    if conf.score < settings.evidence_confidence_threshold:
+        return {**base, "evidence_strong": False,
+                "fallback_source": "retrieval_low_conf", "trace": trace}
 
-    # 机械闸:无召回 or 最高分低于阈值
-    if not hits or top < settings.rerank_min_score:
-        return {"evidence_strong": False,
-                "trace": {"forced_rag": True, "evidence_top": top}}
-
-    # 语义闸:生成前自评证据够不够
     ev_texts = [f"{h['question']} {h['answer']}" for h in hits]
     chk = await selfcheck.check_sufficient(query, ev_texts)
     if not chk["useful"]:
-        return {"evidence_strong": False,
-                "trace": {"forced_rag": True, "evidence_top": top, "self_check": chk["reason"]}}
+        return {**base, "evidence_strong": False,
+                "fallback_source": "self_check",
+                "trace": {**trace, "self_check": chk["reason"]}}
 
     arranged = retrieval.arrange_head_tail(hits)
     citations = [
@@ -111,8 +126,8 @@ async def retrieve_knowledge(state) -> dict:
         for i, h in enumerate(arranged)
     ]
     evidence = "\n".join(f"[{c['n']}] {c['question']}: {c['answer']}" for c in citations)
-    return {"evidence_strong": True, "evidence": evidence, "citations": citations,
-            "trace": {"forced_rag": True, "evidence_top": top}}
+    return {**base, "evidence_strong": True, "evidence": evidence,
+            "citations": citations, "trace": trace}
 
 
 async def confidence_check(state) -> dict:
