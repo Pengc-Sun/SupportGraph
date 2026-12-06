@@ -13,4 +13,5 @@ if [ ! -f .env ]; then
 fi
 set -a; source .env; set +a
 
+make mcp-up
 uv run uvicorn app.main:app --port 8000

@@ -1,4 +1,4 @@
-.PHONY: dev test eval eval-agent seed kb-build kb-vectorize kb-mine eval-retrieval seed-conv eval-mining kb-preview kb-reset milvus-up milvus-down smoke-rag eval-rag eval-check judge-check eval-ch05
+.PHONY: dev test eval eval-agent seed kb-build kb-vectorize kb-mine eval-retrieval seed-conv eval-mining kb-preview kb-reset milvus-up milvus-down smoke-rag eval-rag eval-check judge-check eval-ch05 mcp-up mcp-down
 
 dev:
 	./scripts/dev.sh
@@ -77,3 +77,26 @@ eval-ch06:
 .PHONY: eval-ch07
 eval-ch07:
 	uv run python -m scripts.eval_ch07
+
+# Two local Streamable HTTP MCP servers (:8101 and :8102).
+mcp-up:
+	@mkdir -p log data
+	@if lsof -nP -iTCP:8101 -sTCP:LISTEN >/dev/null 2>&1; then \
+	  echo "MCP logistics :8101 already listening; reusing it"; \
+	else \
+	  nohup uv run python mcp_servers/logistics_server.py > log/mcp-logistics.log 2>&1 & echo $$! > data/mcp-logistics.pid; \
+	  echo "MCP logistics :8101 started"; \
+	fi
+	@if lsof -nP -iTCP:8102 -sTCP:LISTEN >/dev/null 2>&1; then \
+	  echo "MCP aftersales :8102 already listening; reusing it"; \
+	else \
+	  nohup uv run python mcp_servers/aftersales_server.py > log/mcp-aftersales.log 2>&1 & echo $$! > data/mcp-aftersales.pid; \
+	  echo "MCP aftersales :8102 started"; \
+	fi
+
+mcp-down:
+	@for name in logistics aftersales; do \
+	  if test -f data/mcp-$$name.pid; then kill "$$(cat data/mcp-$$name.pid)" 2>/dev/null || true; fi; \
+	  rm -f data/mcp-$$name.pid; \
+	done
+	@echo "MCP servers stopped"
