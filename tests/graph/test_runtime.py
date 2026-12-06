@@ -13,6 +13,7 @@ async def test_run_turn_creates_conversation_when_none(monkeypatch):
             intr = type("I", (), {"value": {"orders": [{"order_id":"1001"}]}})()
             return type("S", (), {"next": ("fetch_order",), "interrupts": (intr,)})()
         async def ainvoke(self, inp, config):
+            assert config["metadata"]["langfuse_session_id"] == "42"
             return {"answer": "hi", "messages": [], "conversation_id": inp["conversation_id"]}
 
     monkeypatch.setattr(runtime.repository, "create_conversation", fake_create)
@@ -42,6 +43,7 @@ async def test_stream_turn_maps_events(monkeypatch):
 
     class FakeGraph:
         async def astream(self, inp, config, stream_mode=None):
+            assert config["metadata"]["langfuse_session_id"] == "7"
             # messages 模式:agent_llm 的 token
             yield ("messages", (AIMessage("已"), {"langgraph_node": "main_agent"}))
             yield ("messages", (AIMessage("发货"), {"langgraph_node": "main_agent"}))
@@ -122,6 +124,7 @@ async def test_resume_turn_drives_command(monkeypatch):
             intr = type("I", (), {"value": {"orders": [{"order_id":"1001"}]}})()
             return type("S", (), {"next": ("fetch_order",), "interrupts": (intr,)})()
         async def ainvoke(self, inp, config):
+            assert config["metadata"]["langfuse_session_id"] == "5"
             seen["is_command"] = isinstance(inp, Command)
             seen["resume"] = getattr(inp, "resume", None)
             return {"answer": "这一单可以退款", "messages": []}

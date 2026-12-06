@@ -1,4 +1,11 @@
-.PHONY: dev test eval eval-agent seed kb-build kb-vectorize kb-mine eval-retrieval seed-conv eval-mining kb-preview kb-reset milvus-up milvus-down smoke-rag eval-rag eval-check judge-check eval-ch05 mcp-up mcp-down eval-ch08
+.PHONY: dev test eval eval-agent seed kb-build kb-vectorize kb-mine eval-retrieval seed-conv eval-mining kb-preview kb-reset milvus-up milvus-down smoke-rag eval-rag eval-check judge-check eval-ch05 mcp-up mcp-down eval-ch08 langfuse-up langfuse-down
+
+langfuse-up:
+	@test -f .env.langfuse || { echo "缺少 .env.langfuse；先按 README 的 ch09 步骤生成本机密钥" >&2; exit 1; }
+	docker compose -p supportgraph-langfuse --env-file .env.langfuse -f docker-compose.langfuse.yml up -d
+
+langfuse-down:
+	docker compose -p supportgraph-langfuse --env-file .env.langfuse -f docker-compose.langfuse.yml down
 
 dev:
 	./scripts/dev.sh

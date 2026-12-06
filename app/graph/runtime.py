@@ -11,6 +11,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from app.config import settings
 from app.db import repository
 from app.core import budget, memory, summarizer
+from app.core.observability import attach_observability
 from app.graph.build import build_graph
 
 logger = logging.getLogger(__name__)
@@ -48,7 +49,7 @@ async def init_graph() -> None:
     _cm = AsyncSqliteSaver.from_conn_string(settings.checkpointer_db_path)
     checkpointer = await _cm.__aenter__()
     await checkpointer.setup()
-    _graph = build_graph(checkpointer=checkpointer)
+    _graph = attach_observability(build_graph(checkpointer=checkpointer))
     estimate = budget.compute()
     logger.info("context budget %s", budget.describe(estimate))
     if not estimate.healthy:
@@ -96,7 +97,8 @@ async def run_turn(user_id, message, conversation_id) -> dict:
     """非流式:落 user 消息 → ainvoke → 返回终态(供 /api/agent、eval)。"""
     cid, summary, upto, layer1 = await _ensure_conversation(user_id, conversation_id)
     msg_id = await repository.append_message(cid, "user", content=message)
-    config = {"configurable": {"thread_id": str(cid)}}
+    config = {"configurable": {"thread_id": str(cid)},
+              "metadata": {"langfuse_session_id": str(cid)}}
     final = await get_graph().ainvoke(_graph_input(user_id, message, cid, msg_id, summary, upto, layer1), config)
     if not _interrupt_payload(final):
         await settle_layers(cid, final, upto, layer1)
@@ -105,7 +107,8 @@ async def run_turn(user_id, message, conversation_id) -> dict:
 
 
 async def _stream_events(cid: int, stream_source) -> AsyncIterator[dict]:
-    config = {"configurable": {"thread_id": str(cid)}}
+    config = {"configurable": {"thread_id": str(cid)},
+              "metadata": {"langfuse_session_id": str(cid)}}
     actions: list = []
     async for mode, chunk in get_graph().astream(
             stream_source, config, stream_mode=["messages", "updates"]):
@@ -204,7 +207,8 @@ async def resume_turn(conversation_id: int, resume_value) -> dict:
     async with _resume_lock(conversation_id):
         if await repository.get_conversation(conversation_id) is None:
             raise ConversationNotFound(conversation_id)
-        config = {"configurable": {"thread_id": str(conversation_id)}}
+        config = {"configurable": {"thread_id": str(conversation_id)},
+                  "metadata": {"langfuse_session_id": str(conversation_id)}}
         await _check_pending_resume(conversation_id, resume_value)
         final = await get_graph().ainvoke(Command(resume=resume_value), config)
         if not _interrupt_payload(final):

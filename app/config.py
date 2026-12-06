@@ -63,4 +63,9 @@ class Settings(BaseSettings):
     tool_max_retries: int = 2
     demo_ticket_delay_seconds: float = 0.0
 
+    # ch09: optional self-hosted Langfuse tracing.
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_base_url: str = ""
+
 settings = Settings()
