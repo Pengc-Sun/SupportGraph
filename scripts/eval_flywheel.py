@@ -25,8 +25,15 @@ async def run_once() -> dict:
         raise RuntimeError("RERANK_API_KEY 未配置，不能记录评估轮次")
     prior._reset()
     samples = prior._load()
-    retrieval, _, hits = await prior._deterministic(samples)
-    generation = await prior._generation(samples, hits)
+    # The deployed knowledge path uses hybrid_rerank. Keep the shared ch04
+    # evaluator focused on that strategy for this trend run, then restore it.
+    original_strategies = prior.STRATEGIES
+    prior.STRATEGIES = ["hybrid_rerank"]
+    try:
+        retrieval, _, hits = await prior._deterministic(samples)
+        generation = await prior._generation(samples, hits)
+    finally:
+        prior.STRATEGIES = original_strategies
     if prior._errs:
         raise RuntimeError(f"评估存在 {len(prior._errs)} 个上游错误，不记录本轮")
     hybrid = retrieval["hybrid_rerank"]["overall"]

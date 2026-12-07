@@ -67,6 +67,6 @@ class Settings(BaseSettings):
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
     langfuse_base_url: str = ""
-    evidence_confidence_threshold: float = 0.5  # Temporary until Task 6 calibrates on eval_ch04.
+    evidence_confidence_threshold: float = 0.14  # Ch09 eval_ch04 calibration: Youden J=0.911 (240 questions).
 
 settings = Settings()

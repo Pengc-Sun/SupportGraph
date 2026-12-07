@@ -1,0 +1,569 @@
+{
+  "recommended_threshold": 0.14,
+  "youden_j": 0.9111,
+  "scan": [
+    {
+      "threshold": 0.05,
+      "answerable_pass_rate": 0.9667,
+      "absent_leak_rate": 0.8167,
+      "youden_j": 0.15
+    },
+    {
+      "threshold": 0.06,
+      "answerable_pass_rate": 0.9611,
+      "absent_leak_rate": 0.8167,
+      "youden_j": 0.1444
+    },
+    {
+      "threshold": 0.07,
+      "answerable_pass_rate": 0.9611,
+      "absent_leak_rate": 0.8167,
+      "youden_j": 0.1444
+    },
+    {
+      "threshold": 0.08,
+      "answerable_pass_rate": 0.9611,
+      "absent_leak_rate": 0.8167,
+      "youden_j": 0.1444
+    },
+    {
+      "threshold": 0.09,
+      "answerable_pass_rate": 0.9611,
+      "absent_leak_rate": 0.8167,
+      "youden_j": 0.1444
+    },
+    {
+      "threshold": 0.1,
+      "answerable_pass_rate": 0.9556,
+      "absent_leak_rate": 0.8167,
+      "youden_j": 0.1389
+    },
+    {
+      "threshold": 0.11,
+      "answerable_pass_rate": 0.9389,
+      "absent_leak_rate": 0.0667,
+      "youden_j": 0.8722
+    },
+    {
+      "threshold": 0.12,
+      "answerable_pass_rate": 0.9333,
+      "absent_leak_rate": 0.0333,
+      "youden_j": 0.9
+    },
+    {
+      "threshold": 0.13,
+      "answerable_pass_rate": 0.9222,
+      "absent_leak_rate": 0.0167,
+      "youden_j": 0.9056
+    },
+    {
+      "threshold": 0.14,
+      "answerable_pass_rate": 0.9111,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.9111
+    },
+    {
+      "threshold": 0.15,
+      "answerable_pass_rate": 0.9111,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.9111
+    },
+    {
+      "threshold": 0.16,
+      "answerable_pass_rate": 0.9111,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.9111
+    },
+    {
+      "threshold": 0.17,
+      "answerable_pass_rate": 0.9056,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.9056
+    },
+    {
+      "threshold": 0.18,
+      "answerable_pass_rate": 0.9,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.9
+    },
+    {
+      "threshold": 0.19,
+      "answerable_pass_rate": 0.8944,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.8944
+    },
+    {
+      "threshold": 0.2,
+      "answerable_pass_rate": 0.8944,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.8944
+    },
+    {
+      "threshold": 0.21,
+      "answerable_pass_rate": 0.8889,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.8889
+    },
+    {
+      "threshold": 0.22,
+      "answerable_pass_rate": 0.8833,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.8833
+    },
+    {
+      "threshold": 0.23,
+      "answerable_pass_rate": 0.8722,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.8722
+    },
+    {
+      "threshold": 0.24,
+      "answerable_pass_rate": 0.8722,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.8722
+    },
+    {
+      "threshold": 0.25,
+      "answerable_pass_rate": 0.8611,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.8611
+    },
+    {
+      "threshold": 0.26,
+      "answerable_pass_rate": 0.8611,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.8611
+    },
+    {
+      "threshold": 0.27,
+      "answerable_pass_rate": 0.8611,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.8611
+    },
+    {
+      "threshold": 0.28,
+      "answerable_pass_rate": 0.8611,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.8611
+    },
+    {
+      "threshold": 0.29,
+      "answerable_pass_rate": 0.8556,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.8556
+    },
+    {
+      "threshold": 0.3,
+      "answerable_pass_rate": 0.85,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.85
+    },
+    {
+      "threshold": 0.31,
+      "answerable_pass_rate": 0.85,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.85
+    },
+    {
+      "threshold": 0.32,
+      "answerable_pass_rate": 0.85,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.85
+    },
+    {
+      "threshold": 0.33,
+      "answerable_pass_rate": 0.85,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.85
+    },
+    {
+      "threshold": 0.34,
+      "answerable_pass_rate": 0.85,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.85
+    },
+    {
+      "threshold": 0.35,
+      "answerable_pass_rate": 0.8444,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.8444
+    },
+    {
+      "threshold": 0.36,
+      "answerable_pass_rate": 0.8444,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.8444
+    },
+    {
+      "threshold": 0.37,
+      "answerable_pass_rate": 0.8333,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.8333
+    },
+    {
+      "threshold": 0.38,
+      "answerable_pass_rate": 0.8222,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.8222
+    },
+    {
+      "threshold": 0.39,
+      "answerable_pass_rate": 0.8222,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.8222
+    },
+    {
+      "threshold": 0.4,
+      "answerable_pass_rate": 0.8167,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.8167
+    },
+    {
+      "threshold": 0.41,
+      "answerable_pass_rate": 0.8056,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.8056
+    },
+    {
+      "threshold": 0.42,
+      "answerable_pass_rate": 0.8,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.8
+    },
+    {
+      "threshold": 0.43,
+      "answerable_pass_rate": 0.8,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.8
+    },
+    {
+      "threshold": 0.44,
+      "answerable_pass_rate": 0.7944,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.7944
+    },
+    {
+      "threshold": 0.45,
+      "answerable_pass_rate": 0.7944,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.7944
+    },
+    {
+      "threshold": 0.46,
+      "answerable_pass_rate": 0.7722,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.7722
+    },
+    {
+      "threshold": 0.47,
+      "answerable_pass_rate": 0.7667,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.7667
+    },
+    {
+      "threshold": 0.48,
+      "answerable_pass_rate": 0.75,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.75
+    },
+    {
+      "threshold": 0.49,
+      "answerable_pass_rate": 0.7389,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.7389
+    },
+    {
+      "threshold": 0.5,
+      "answerable_pass_rate": 0.7333,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.7333
+    },
+    {
+      "threshold": 0.51,
+      "answerable_pass_rate": 0.7278,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.7278
+    },
+    {
+      "threshold": 0.52,
+      "answerable_pass_rate": 0.7167,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.7167
+    },
+    {
+      "threshold": 0.53,
+      "answerable_pass_rate": 0.7056,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.7056
+    },
+    {
+      "threshold": 0.54,
+      "answerable_pass_rate": 0.7,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.7
+    },
+    {
+      "threshold": 0.55,
+      "answerable_pass_rate": 0.6889,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.6889
+    },
+    {
+      "threshold": 0.56,
+      "answerable_pass_rate": 0.6833,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.6833
+    },
+    {
+      "threshold": 0.57,
+      "answerable_pass_rate": 0.6833,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.6833
+    },
+    {
+      "threshold": 0.58,
+      "answerable_pass_rate": 0.6778,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.6778
+    },
+    {
+      "threshold": 0.59,
+      "answerable_pass_rate": 0.6611,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.6611
+    },
+    {
+      "threshold": 0.6,
+      "answerable_pass_rate": 0.6444,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.6444
+    },
+    {
+      "threshold": 0.61,
+      "answerable_pass_rate": 0.6222,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.6222
+    },
+    {
+      "threshold": 0.62,
+      "answerable_pass_rate": 0.6,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.6
+    },
+    {
+      "threshold": 0.63,
+      "answerable_pass_rate": 0.5889,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.5889
+    },
+    {
+      "threshold": 0.64,
+      "answerable_pass_rate": 0.5833,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.5833
+    },
+    {
+      "threshold": 0.65,
+      "answerable_pass_rate": 0.5722,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.5722
+    },
+    {
+      "threshold": 0.66,
+      "answerable_pass_rate": 0.5667,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.5667
+    },
+    {
+      "threshold": 0.67,
+      "answerable_pass_rate": 0.5333,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.5333
+    },
+    {
+      "threshold": 0.68,
+      "answerable_pass_rate": 0.5056,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.5056
+    },
+    {
+      "threshold": 0.69,
+      "answerable_pass_rate": 0.45,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.45
+    },
+    {
+      "threshold": 0.7,
+      "answerable_pass_rate": 0.3889,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.3889
+    },
+    {
+      "threshold": 0.71,
+      "answerable_pass_rate": 0.3278,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.3278
+    },
+    {
+      "threshold": 0.72,
+      "answerable_pass_rate": 0.2944,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.2944
+    },
+    {
+      "threshold": 0.73,
+      "answerable_pass_rate": 0.2889,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.2889
+    },
+    {
+      "threshold": 0.74,
+      "answerable_pass_rate": 0.2389,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.2389
+    },
+    {
+      "threshold": 0.75,
+      "answerable_pass_rate": 0.2111,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.2111
+    },
+    {
+      "threshold": 0.76,
+      "answerable_pass_rate": 0.1778,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.1778
+    },
+    {
+      "threshold": 0.77,
+      "answerable_pass_rate": 0.1611,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.1611
+    },
+    {
+      "threshold": 0.78,
+      "answerable_pass_rate": 0.1389,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.1389
+    },
+    {
+      "threshold": 0.79,
+      "answerable_pass_rate": 0.1389,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.1389
+    },
+    {
+      "threshold": 0.8,
+      "answerable_pass_rate": 0.1056,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.1056
+    },
+    {
+      "threshold": 0.81,
+      "answerable_pass_rate": 0.0833,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.0833
+    },
+    {
+      "threshold": 0.82,
+      "answerable_pass_rate": 0.0667,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.0667
+    },
+    {
+      "threshold": 0.83,
+      "answerable_pass_rate": 0.0556,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.0556
+    },
+    {
+      "threshold": 0.84,
+      "answerable_pass_rate": 0.05,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.05
+    },
+    {
+      "threshold": 0.85,
+      "answerable_pass_rate": 0.0278,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.0278
+    },
+    {
+      "threshold": 0.86,
+      "answerable_pass_rate": 0.0056,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.0056
+    },
+    {
+      "threshold": 0.87,
+      "answerable_pass_rate": 0.0056,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.0056
+    },
+    {
+      "threshold": 0.88,
+      "answerable_pass_rate": 0.0056,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.0056
+    },
+    {
+      "threshold": 0.89,
+      "answerable_pass_rate": 0.0056,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.0056
+    },
+    {
+      "threshold": 0.9,
+      "answerable_pass_rate": 0.0,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.0
+    },
+    {
+      "threshold": 0.91,
+      "answerable_pass_rate": 0.0,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.0
+    },
+    {
+      "threshold": 0.92,
+      "answerable_pass_rate": 0.0,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.0
+    },
+    {
+      "threshold": 0.93,
+      "answerable_pass_rate": 0.0,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.0
+    },
+    {
+      "threshold": 0.94,
+      "answerable_pass_rate": 0.0,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.0
+    },
+    {
+      "threshold": 0.95,
+      "answerable_pass_rate": 0.0,
+      "absent_leak_rate": 0.0,
+      "youden_j": 0.0
+    }
+  ],
+  "answerable": {
+    "n": 180,
+    "min": 0.0071,
+    "p25": 0.4846,
+    "p50": 0.6822,
+    "p75": 0.7392,
+    "max": 0.891
+  },
+  "absent": {
+    "n": 60,
+    "min": 0.0001,
+    "p25": 0.1003,
+    "p50": 0.1011,
+    "p75": 0.1029,
+    "max": 0.1358
+  },
+  "sample_count": 240
+}

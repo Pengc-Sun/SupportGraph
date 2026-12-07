@@ -37,3 +37,24 @@ async def test_missing_upstream_keys_do_not_create_eval_run(monkeypatch):
     with pytest.raises(RuntimeError, match="EMBED_API_KEY"):
         await eval_flywheel.run_once()
     assert called == []
+
+
+@pytest.mark.asyncio
+async def test_run_once_evaluates_only_deployed_hybrid_strategy(monkeypatch):
+    monkeypatch.setattr(eval_flywheel.settings, "embed_api_key", "configured")
+    monkeypatch.setattr(eval_flywheel.settings, "rerank_api_key", "configured")
+    monkeypatch.setattr(eval_flywheel.prior, "_load", lambda: [{"id": "a"}])
+    seen = []
+    async def deterministic(samples):
+        seen.append(list(eval_flywheel.prior.STRATEGIES))
+        return {"hybrid_rerank": {"overall": {"recall_at_10": 0.8, "mrr": 0.7}}}, None, {}
+    async def generation(samples, hits):
+        seen.append(list(eval_flywheel.prior.STRATEGIES))
+        return {"faithfulness": {"hybrid_rerank": 0.9}, "refusal_rate": 1.0}
+    monkeypatch.setattr(eval_flywheel.prior, "_deterministic", deterministic)
+    monkeypatch.setattr(eval_flywheel.prior, "_generation", generation)
+    original = list(eval_flywheel.prior.STRATEGIES)
+    result = await eval_flywheel.run_once()
+    assert seen == [["hybrid_rerank"], ["hybrid_rerank"]]
+    assert eval_flywheel.prior.STRATEGIES == original
+    assert result["metrics"]["faithfulness"] == 0.9

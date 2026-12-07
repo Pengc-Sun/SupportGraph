@@ -110,7 +110,7 @@ async def retrieve_knowledge(state) -> dict:
         return {**base, "evidence_strong": False,
                 "fallback_source": "retrieval_low_conf", "trace": trace}
 
-    ev_texts = [f"{h['question']} {h['answer']}" for h in hits]
+    ev_texts = [f"来源:{h['section_path']}\n{h['question']} {h['answer']}" for h in hits]
     chk = await selfcheck.check_sufficient(query, ev_texts)
     if not chk["useful"]:
         return {**base, "evidence_strong": False,
@@ -123,7 +123,9 @@ async def retrieve_knowledge(state) -> dict:
          "question": h["question"], "answer": h["answer"], "content_type": h["content_type"]}
         for i, h in enumerate(arranged)
     ]
-    evidence = "\n".join(f"[{c['n']}] {c['question']}: {c['answer']}" for c in citations)
+    evidence = "\n".join(
+        f"[{c['n']}] 来源:{c['section_path']}\n{c['question']}: {c['answer']}"
+        for c in citations)
     return {**base, "evidence_strong": True, "evidence": evidence,
             "citations": citations, "trace": trace}
 

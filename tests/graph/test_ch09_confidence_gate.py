@@ -76,6 +76,23 @@ async def test_strong_evidence_retains_snapshot(retrieval_stub, selfcheck_stub, 
 
 
 @pytest.mark.asyncio
+async def test_selfcheck_and_answer_evidence_include_product_source(retrieval_stub, monkeypatch):
+    monkeypatch.setattr("app.config.settings.evidence_confidence_threshold", 0.14)
+    hits = _hits(0.8, 0.4)
+    hits[0]["section_path"] = "商品规格手册 / 加热垫系列 / MH-HP12"
+    retrieval_stub(hits)
+    seen = {}
+    async def check(query, evidence_texts):
+        seen["texts"] = evidence_texts
+        return {"useful": True, "reason": ""}
+    monkeypatch.setattr(nodes.selfcheck, "check_sufficient", check)
+    result = await nodes.retrieve_knowledge({"messages": [HumanMessage("猫窝能机洗吗")],
+                                             "conversation_id": 1})
+    assert "加热垫系列 / MH-HP12" in seen["texts"][0]
+    assert "加热垫系列 / MH-HP12" in result["evidence"]
+
+
+@pytest.mark.asyncio
 async def test_fallback_persists_source_snapshot_and_action(monkeypatch):
     recorded = {}
 
