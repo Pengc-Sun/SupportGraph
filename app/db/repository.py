@@ -1,4 +1,5 @@
 from datetime import datetime
+import logging
 
 from sqlalchemy import case as sa_case, func, select
 
@@ -20,6 +21,7 @@ from app.db.models import (
 from app.config import settings
 
 _TICKET_SEQ = 0
+logger = logging.getLogger(__name__)
 
 def _gen_ticket_no() -> str:
     global _TICKET_SEQ
@@ -112,6 +114,18 @@ async def list_pending_chunks() -> list[KnowledgeChunk]:
             .order_by(KnowledgeChunk.id)
         )
         return list(result.scalars())
+
+
+async def find_review_chunk(section_path: str, question: str,
+                            answer: str) -> KnowledgeChunk | None:
+    """Find a prior write for the same review decision after a failed retry."""
+    async with db.async_session() as s:
+        return await s.scalar(select(KnowledgeChunk).where(
+            KnowledgeChunk.category == "飞轮沉淀",
+            KnowledgeChunk.section_path == section_path,
+            KnowledgeChunk.questions == question,
+            KnowledgeChunk.answer == answer,
+        ).order_by(KnowledgeChunk.id.desc()).limit(1))
 
 async def mark_chunk_vectorized(chunk_id: int, vector_id: str) -> None:
     async with db.async_session() as s:
@@ -447,8 +461,12 @@ async def list_review_candidates(limit: int = 200) -> list[dict]:
     async with db.async_session() as session:
         rows = await session.execute(select(ReviewQueue.id, ReviewQueue.normalized_question)
                                      .order_by(ReviewQueue.updated_at.desc(), ReviewQueue.id.desc())
-                                     .limit(limit))
-        return [{"id": row.id, "normalized_question": row.normalized_question} for row in rows]
+                                     .limit(limit + 1))
+        candidates = rows.all()
+        if len(candidates) > limit:
+            logger.warning("review candidate list truncated to %s newest rows", limit)
+        return [{"id": row.id, "normalized_question": row.normalized_question}
+                for row in candidates[:limit]]
 
 
 async def insert_review_item(normalized_question: str, ai_suggested_answer: str | None) -> int:
@@ -474,6 +492,36 @@ async def set_matched_review(lcq_id: int, review_id: int) -> None:
         if row is not None:
             row.matched_review_id = review_id
             await session.commit()
+
+
+async def record_review_match(lcq_id: int, matched_id: int | None,
+                              normalized_question: str,
+                              ai_suggested_answer: str | None) -> tuple[int, bool] | None:
+    """Record queue creation/merge and the raw-question cursor in one transaction.
+
+    Returns (review_id, created), or None when this raw question was already handled.
+    """
+    async with db.async_session() as session:
+        row = await session.scalar(select(LowConfidenceQuestion).where(
+            LowConfidenceQuestion.id == lcq_id).with_for_update())
+        if row is None or row.matched_review_id is not None:
+            return None
+        if matched_id is None:
+            item = ReviewQueue(normalized_question=normalized_question,
+                               ai_suggested_answer=ai_suggested_answer)
+            session.add(item)
+            await session.flush()
+            created = True
+        else:
+            item = await session.scalar(select(ReviewQueue).where(
+                ReviewQueue.id == matched_id).with_for_update())
+            if item is None:
+                raise ValueError(f"review candidate {matched_id} disappeared")
+            item.occurrence_count += 1
+            created = False
+        row.matched_review_id = item.id
+        await session.commit()
+        return item.id, created
 
 
 async def list_review_queue(status: str | None) -> list[ReviewQueue]:

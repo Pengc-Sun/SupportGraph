@@ -414,21 +414,28 @@ function addFeedbackBar(bubble) {
     }
     return "";
   };
-  const pick = chosen => {
+  const pick = async chosen => {
     if (up.disabled || down.disabled) return;
-    chosen.classList.add("active");
-    (chosen === up ? down : up).classList.add("dim");
     up.disabled = down.disabled = true;
-    done.style.display = "inline";
     const conversationId = getConversationId();
     const question = questionBefore();
-    if (conversationId && question) {
-      fetch("/api/feedback", {
+    try {
+      if (!conversationId || !question) throw new Error("缺少会话或问题");
+      const response = await fetch("/api/feedback", {
         method: "POST", headers: {"Content-Type": "application/json"},
         body: JSON.stringify({conversation_id: conversationId,
           rating: chosen === down ? "down" : "up", question}),
-      }).catch(() => {});
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      chosen.classList.add("active");
+      (chosen === up ? down : up).classList.add("dim");
+      done.textContent = "已反馈";
+    } catch (error) {
+      console.warn("反馈提交失败", error);
+      up.disabled = down.disabled = false;
+      done.textContent = "提交失败，请重试";
     }
+    done.style.display = "inline";
   };
   up.addEventListener("click", () => pick(up));
   down.addEventListener("click", () => pick(down));

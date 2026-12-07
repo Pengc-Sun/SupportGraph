@@ -83,3 +83,14 @@ async def test_same_batch_duplicate_merges_serially(db_session_factory, db_clean
     assert seen[0] == [] and len(seen[1]) == 1
     rows = await repository.list_review_queue(None)
     assert len(rows) == 1 and rows[0].occurrence_count == 2
+
+
+async def test_record_match_retry_does_not_double_count(db_session_factory, db_clean):
+    review_id = await repository.insert_review_item("猫窝是否支持水洗", None)
+    lcq_id = await repository.insert_low_confidence(
+        None, "猫窝能洗吗", "user_feedback", None)
+    assert await repository.record_review_match(lcq_id, review_id, "", None) == (review_id, False)
+    assert await repository.record_review_match(lcq_id, review_id, "", None) is None
+    item, raws = await repository.get_review_detail(review_id)
+    assert item.occurrence_count == 2
+    assert len(raws) == 1

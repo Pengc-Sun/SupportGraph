@@ -1,5 +1,6 @@
 """Review decisions write to the KB only after approval succeeds."""
 
+import asyncio
 import pytest
 from httpx import ASGITransport, AsyncClient
 from fastapi import FastAPI
@@ -94,6 +95,47 @@ async def test_approve_failure_keeps_pending(app, monkeypatch):
     assert response.status_code == 502
     detail = await _request(app, "GET", f"/api/review/{review_id}")
     assert detail.json()["review_status"] == "待审"
+
+
+async def test_approve_retry_reuses_pending_chunk(app, monkeypatch):
+    review_id = await _seed()
+    calls = 0
+    async def vectorize():
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("embed unavailable")
+        return 1
+    monkeypatch.setattr(review_api, "_vectorize", vectorize)
+    url = f"/api/review/{review_id}/approve"
+    payload = {"approved_answer": "可以水洗"}
+    assert (await _request(app, "POST", url, json=payload)).status_code == 502
+    pending = await repository.list_pending_chunks()
+    assert len(pending) == 1
+    response = await _request(app, "POST", url, json=payload)
+    assert response.status_code == 200
+    assert response.json()["chunk_ids"] == [pending[0].id]
+    assert len(await repository.list_pending_chunks()) == 1
+
+
+async def test_reject_waits_for_approval_writeback(app, monkeypatch):
+    review_id = await _seed()
+    started, release = asyncio.Event(), asyncio.Event()
+    async def vectorize():
+        started.set()
+        await release.wait()
+        return 1
+    monkeypatch.setattr(review_api, "_vectorize", vectorize)
+    url = f"/api/review/{review_id}"
+    approve_task = asyncio.create_task(_request(app, "POST", url + "/approve",
+        json={"approved_answer": "可以水洗"}))
+    await started.wait()
+    reject_task = asyncio.create_task(_request(app, "POST", url + "/reject"))
+    await asyncio.sleep(0)
+    assert not reject_task.done()
+    release.set()
+    assert (await approve_task).status_code == 200
+    assert (await reject_task).status_code == 409
 
 
 async def test_reject_is_final(app):

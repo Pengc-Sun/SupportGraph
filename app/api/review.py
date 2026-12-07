@@ -1,5 +1,6 @@
 """Review low-confidence questions and publish approved answers to the KB."""
 
+import asyncio
 import logging
 
 from fastapi import APIRouter, HTTPException
@@ -11,6 +12,11 @@ from app.schemas.review import ApproveRequest
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+_decision_locks: dict[int, asyncio.Lock] = {}
+
+
+def _decision_lock(review_id: int) -> asyncio.Lock:
+    return _decision_locks.setdefault(review_id, asyncio.Lock())
 
 
 async def _write_chunks(chunks: list[Chunk]) -> list[int]:
@@ -52,6 +58,11 @@ async def review_detail(review_id: int) -> dict:
 
 @router.post("/api/review/{review_id}/approve")
 async def approve(review_id: int, req: ApproveRequest) -> dict:
+    async with _decision_lock(review_id):
+        return await _approve_unlocked(review_id, req)
+
+
+async def _approve_unlocked(review_id: int, req: ApproveRequest) -> dict:
     detail = await repository.get_review_detail(review_id)
     if detail is None:
         raise HTTPException(status_code=404, detail="缺口不存在")
@@ -59,13 +70,16 @@ async def approve(review_id: int, req: ApproveRequest) -> dict:
     if item.review_status != "待审":
         raise HTTPException(status_code=409, detail="仅待审状态可审核")
 
+    section_path = f"飞轮沉淀 / 审核#{review_id} / {item.normalized_question}"
     chunk = Chunk(category="飞轮沉淀", questions=item.normalized_question,
                   answer=req.approved_answer,
-                  section_path=f"飞轮沉淀 / {item.normalized_question}",
+                  section_path=section_path,
                   content_type="faq",
                   is_key_clause=_is_key(item.normalized_question, req.approved_answer))
     try:
-        chunk_ids = await _write_chunks([chunk])
+        existing = await repository.find_review_chunk(
+            section_path, item.normalized_question, req.approved_answer)
+        chunk_ids = [existing.id] if existing else await _write_chunks([chunk])
         await _vectorize()
     except Exception as exc:
         logger.exception("review KB write failed review=%s", review_id)
@@ -80,6 +94,11 @@ async def approve(review_id: int, req: ApproveRequest) -> dict:
 
 @router.post("/api/review/{review_id}/reject")
 async def reject(review_id: int) -> dict:
+    async with _decision_lock(review_id):
+        return await _reject_unlocked(review_id)
+
+
+async def _reject_unlocked(review_id: int) -> dict:
     if not await repository.update_review_status(review_id, "驳回"):
         detail = await repository.get_review_detail(review_id)
         if detail is None:

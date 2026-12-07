@@ -48,14 +48,19 @@ async def process_pending(limit: int = 50) -> dict:
                 logger.warning("flywheel unknown candidate id=%s lcq=%s", matched_id, row.id)
                 stats["skipped"] += 1
                 continue
-            await repository.increment_occurrence(matched_id)
-            review_id = matched_id
-            stats["merged"] += 1
-        else:
-            review_id = await repository.insert_review_item(
-                result.normalized_question, result.ai_suggested_answer or None)
-            stats["created"] += 1
-        await repository.set_matched_review(row.id, review_id)
+        try:
+            recorded = await repository.record_review_match(
+                row.id, matched_id, result.normalized_question,
+                result.ai_suggested_answer or None)
+        except ValueError:
+            logger.warning("flywheel candidate disappeared id=%s lcq=%s", matched_id, row.id)
+            stats["skipped"] += 1
+            continue
+        if recorded is None:
+            stats["skipped"] += 1
+            continue
+        review_id, created = recorded
+        stats["created" if created else "merged"] += 1
         stats["processed"] += 1
         logger.info("flywheel lcq=%s review=%s matched=%s", row.id, review_id,
                     matched_id is not None)

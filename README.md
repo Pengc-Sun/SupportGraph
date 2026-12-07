@@ -16,11 +16,13 @@
 | Ch06 | 意图识别与对话管理 | 八类意图、指代消解、缺单选单暂停/恢复、退款政策证据判断和退款表单 |
 | Ch07 | 三层会话上下文 | 最近轮原文、中间轮规则压缩、远端分段摘要、模型窗口预算倒推与历史会话侧栏 |
 | Ch08 | 即插即用工具系统 | 内置工具注册、MCP 动态发现、统一执行与审计、建工单确认卡及读写超时保护 |
+| Ch09 | 可观测性与数据飞轮 | Langfuse 调用树和按意图 token 账、证据置信度闸与校准、👍/👎 反馈、问题标准化查重、人工审核写回、评估趋势看板 |
 
 ## 技术栈
 
 - **后端**:FastAPI、LangChain、LangGraph 1.2(混合图 + AsyncSqliteSaver checkpointer)、SQLAlchemy(async)+ asyncmy、pymilvus
 - **存储**:MySQL 8(业务/知识库/会话)、Milvus Standalone 2.5.4(向量 + BM25)
+- **观测**:自部署 Langfuse v3（Trace/Span/Generation、意图标签、token 用量）
 - **上游**:DeepSeek(聊天/生成/裁判,OpenAI 兼容)、硅基流动 `BAAI/bge-m3`(嵌入)、`BAAI/bge-reranker-v2-m3`(重排)
 - **前端**:原生 HTML/CSS/JS,零依赖 markdown 渲染、纯 CSS/SVG 图表、SSE 流式
 - **工程**:uv 管理依赖、pytest、docker compose、Makefile 作业白名单
@@ -42,6 +44,8 @@ make dev                    # 启动应用 :8000 和两台 MCP 服务 :8101/:810
 | `/admin` | 后台管理外壳(各模块健康卡) |
 | `/kb` | 知识库录入(预览切块/重复标记/暂存/向量化) |
 | `/rag-eval` | RAG 评估报告(四策略对照 + 编造个案台账 + 就地重跑) |
+| `/review` | 飞轮待审队列、原问题与检索快照、通过或驳回 |
+| `/observability` | 意图成本账、评估趋势、置信度校准与重跑作业 |
 
 > 知识库语义检索与 RAG 评估需在 `.env` 补 `EMBED_API_KEY`、`RERANK_API_KEY`(硅基流动),并先建库(见下)。仅聊天/工具链只需 `CHAT_API_KEY`。
 
@@ -146,6 +150,24 @@ make eval-ch08    # 真实模型、MCP、数据库：追问/确认/取消/物流
 
 端到端验收记录、临时工具热更新与超时演示步骤见 [`dev-notes/ch08.md`](dev-notes/ch08.md)。
 
+### Ch09 可观测性与数据飞轮
+
+已有数据库先应用 `sql/ch09-ddl.sql`，再按 `.env.example` 配置 `LANGFUSE_*`。Langfuse 通过独立 Compose 项目启动，应用仍使用现有 MySQL 与 Milvus：
+
+```bash
+make langfuse-up        # 启动 Langfuse v3；本地密码与密钥放在 gitignored 的 .env.langfuse
+make dev                # 聊天请求产生调用树，Langfuse 页面默认 :3000
+make cost-report        # 近 7 天按意图 token 账，写 data/ch09/reports/cost_by_intent.{txt,json}
+make flywheel-samples   # 标准化与查重标注样例，门槛 80%
+make flywheel           # 未匹配的低置信问题归并到待审队列
+make calibrate-confidence # ABC 可答/D 应拒题校准推荐阈值，需嵌入与重排密钥
+make eval-flywheel      # ch04 评估集入 eval_runs，需至少跑两轮看趋势
+```
+
+聊天页的 👎 可把原问题写入低置信池；知识检索证据不足或自评失败也会入池。`/review` 审核通过先写知识块并向量化，成功后才更新审核状态。`/observability` 从成本产物、`eval_runs` 与校准产物读取三块报表，可在页面发起重跑。推荐阈值需按真实校准报告回填 `app/config.py` 的默认值。
+
+目前已验收成本账、反馈入口、飞轮批处理与审核页面交互；真实校准、两轮评估及审核写回后的检索闭环仍需 `.env` 配好 `EMBED_API_KEY`、`RERANK_API_KEY`。进展与真实输出见 [`dev-notes/ch09.md`](dev-notes/ch09.md)。
+
 ## 测试
 
 ```bash
@@ -158,16 +180,16 @@ DB 测试连 `mewhelp_test` 库;Milvus 测试用 Standalone 唯一临时集合 +
 
 ```
 app/
-  api/        chat / agent / conversations / extract / kb / jobs / admin / rageval 路由
+  api/        chat / agent / conversations / extract / kb / jobs / admin / rageval / review / observability 路由
   core/       llm 工厂 / prompts / memory / budget / summarizer / retrieval / rerank / intent
   graph/      混合图:state / nodes / routing / build / runtime(checkpointer 生命周期)
   db/         models / repository / base(async engine)
   kb/         milvus_client / dualwrite / dedup / documents / sources / mining
-  static/     index / admin / kb / rageval 页 + acceptance.css/js + admin.js
+  static/     index / admin / kb / rageval / review / observability 页 + acceptance.css/js + admin.js
   tools/      内置工具注册表 / 统一执行引擎 / MCP 客户端
 mcp_servers/   物流与售后 Streamable HTTP 服务
 data/kb/      知识库 Markdown(含易混型号族规格手册)
-sql/          ch02/ch03/ch04/ch07/ch08 DDL + 种子
+sql/          ch02/ch03/ch04/ch07/ch08/ch09 DDL + 种子
 scripts/      建库/向量化/挖知识/各章评估/冒烟/演示
 tests/        单测 + 评估集 data/eval_ch04.jsonl(300 题)
 dev-notes/    逐章开发留痕
@@ -184,6 +206,7 @@ dev-notes/    逐章开发留痕
 - `SUMMARY_MODEL` / `SUMMARY_BASE_URL` / `SUMMARY_API_KEY`:可选的独立摘要上游
 - `MCP_LOGISTICS_URL` / `MCP_AFTERSALES_URL`:ch08 两台 MCP 服务地址，默认本机 8101/8102
 - `MCP_TOOL_TIMEOUT` / `TOOL_DEFAULT_TIMEOUT` / `TOOL_MAX_RETRIES`:ch08 工具调用超时及只读重试配置；`DEMO_TICKET_DELAY_SECONDS` 仅用于写入超时验收
+- `LANGFUSE_HOST` / `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY`:ch09 调用树；本地部署另需 `.env.langfuse`
 
 > 内部基础设施标识(数据库名 `mewhelp`、容器/卷 `mewhelp-*`、localStorage 键)为环境绑定标识,与产品品牌名「知行客服」分离,改名不影响运行。
 
