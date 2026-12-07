@@ -138,6 +138,21 @@ async def test_reject_waits_for_approval_writeback(app, monkeypatch):
     assert (await reject_task).status_code == 409
 
 
+async def test_failed_approval_cannot_retry_with_different_answer(app, monkeypatch):
+    review_id = await _seed()
+    async def fail(): raise RuntimeError("embed unavailable")
+    monkeypatch.setattr(review_api, "_vectorize", fail)
+    url = f"/api/review/{review_id}/approve"
+    assert (await _request(app, "POST", url,
+        json={"approved_answer": "旧答案"})).status_code == 502
+    response = await _request(app, "POST", url, json={"approved_answer": "新答案"})
+    assert response.status_code == 409
+    pending = await repository.list_pending_chunks()
+    assert len(pending) == 1 and pending[0].answer == "旧答案"
+    reject = await _request(app, "POST", f"/api/review/{review_id}/reject")
+    assert reject.status_code == 409
+
+
 async def test_reject_is_final(app):
     review_id = await _seed()
     assert (await _request(app, "POST", f"/api/review/{review_id}/reject")).status_code == 200

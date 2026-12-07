@@ -1,7 +1,8 @@
 from datetime import datetime
 import logging
+from contextlib import asynccontextmanager
 
-from sqlalchemy import case as sa_case, func, select
+from sqlalchemy import case as sa_case, func, select, text
 
 import app.db.base as db          # 用模块属性引用,便于测试 monkeypatch async_session
 from app.db.models import (
@@ -116,15 +117,13 @@ async def list_pending_chunks() -> list[KnowledgeChunk]:
         return list(result.scalars())
 
 
-async def find_review_chunk(section_path: str, question: str,
-                            answer: str) -> KnowledgeChunk | None:
+async def find_review_chunk(section_path: str, question: str) -> KnowledgeChunk | None:
     """Find a prior write for the same review decision after a failed retry."""
     async with db.async_session() as s:
         return await s.scalar(select(KnowledgeChunk).where(
             KnowledgeChunk.category == "飞轮沉淀",
             KnowledgeChunk.section_path == section_path,
             KnowledgeChunk.questions == question,
-            KnowledgeChunk.answer == answer,
         ).order_by(KnowledgeChunk.id.desc()).limit(1))
 
 async def mark_chunk_vectorized(chunk_id: int, vector_id: str) -> None:
@@ -448,6 +447,20 @@ async def insert_tool_audit(
 
 
 # ---- ch09 data flywheel ----
+
+@asynccontextmanager
+async def review_decision_lock(review_id: int):
+    """Serialize approve/reject across application workers using MySQL GET_LOCK."""
+    name = f"supportgraph-review-{review_id}"
+    async with db.async_session() as session:
+        acquired = await session.scalar(text("SELECT GET_LOCK(:name, 30)"), {"name": name})
+        if acquired != 1:
+            raise TimeoutError(f"review decision lock unavailable: {review_id}")
+        try:
+            yield
+        finally:
+            await session.scalar(text("SELECT RELEASE_LOCK(:name)"), {"name": name})
+
 
 async def fetch_unmatched_low_conf(limit: int) -> list[LowConfidenceQuestion]:
     async with db.async_session() as session:
