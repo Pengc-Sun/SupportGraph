@@ -13,6 +13,7 @@ from app.api.conversations import router as conversations_router
 from app.api.extract import router as extract_router
 from app.api.feedback import router as feedback_router
 from app.api.jobs import router as jobs_router
+from app.api.observability import router as observability_router
 from app.api.kb import router as kb_router
 from app.api.rageval import router as rageval_router
 from app.api.review import router as review_router
@@ -40,6 +41,7 @@ app.include_router(rageval_router)
 app.include_router(actions_router)
 app.include_router(feedback_router)
 app.include_router(review_router)
+app.include_router(observability_router)
 
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
@@ -67,3 +69,8 @@ async def rageval_page() -> RedirectResponse:
 @app.get("/review", include_in_schema=False)
 async def review_page() -> FileResponse:
     return FileResponse(Path(__file__).parent / "static/review.html")
+
+
+@app.get("/observability", include_in_schema=False)
+async def observability_page() -> FileResponse:
+    return FileResponse(Path(__file__).parent / "static/observability.html")

@@ -17,6 +17,7 @@
     ] },
     { key: "rageval", title: "RAG 评估", path: "/rag-eval", subs: [] },
     { key: "review", title: "飞轮审核", path: "/review", subs: [] },
+    { key: "observability", title: "观测与成本", path: "/observability", subs: [] },
     { key: "chat", title: "聊天页", path: "/", subs: [] },
   ];
 

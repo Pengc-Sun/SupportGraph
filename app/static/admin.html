@@ -25,6 +25,7 @@ const A = window.Acceptance;
 function cardStatus(card) {
   if (card.status === "读数失败") return { text: "读数失败", kind: "err" };
   if (card.status === "未跑过") return { text: "未跑过", kind: "mute" };
+  if (card.status === "要干活") return { text: "要干活", kind: "warn" };
   const m = card.metrics || {};
   if (m.total === 0) return { text: "没数据", kind: "mute" };
   if (m.pending > 0 || m.consistent === false) return { text: "要干活", kind: "warn" };
@@ -35,12 +36,18 @@ const METRIC_LABELS = {
   total: "知识块", pending: "待向量化", done: "已向量化", key_clauses: "关键条款",
   milvus_count: "Milvus 条数", consistent: "双写", embed_configured: "嵌入 key",
   best_mrr: "最佳 MRR", n_samples: "评估题数", refusal_rate: "库外拒答率",
+  top_intent: "最烧钱意图", top_share: "该意图占比", eval_runs: "评估轮次",
+  faithfulness: "忠实度", active_threshold: "在用阈值",
+  recommended_threshold: "推荐阈值", in_sync: "阈值已回填",
 };
 function metricText(key, v) {
   if (v == null) return "—";
   if (key === "consistent") return v ? "一致" : "对不上";
   if (key === "embed_configured") return v ? "已配置" : "未配置";
   if (key === "best_mrr" || key === "refusal_rate") return Number(v).toFixed(3);
+  if (key === "top_share") return (Number(v) * 100).toFixed(0) + "%";
+  if (key === "faithfulness" || key === "active_threshold" || key === "recommended_threshold") return Number(v).toFixed(3);
+  if (key === "in_sync") return v ? "是" : "否";
   return String(v);
 }
 

@@ -1,0 +1,42 @@
+{
+  "days": 7,
+  "rows": [
+    {
+      "intent": "物流",
+      "tokens": 21784,
+      "count": 3,
+      "average_tokens": 7261,
+      "share": 0.5795
+    },
+    {
+      "intent": "订单",
+      "tokens": 8556,
+      "count": 1,
+      "average_tokens": 8556,
+      "share": 0.2276
+    },
+    {
+      "intent": "商品咨询",
+      "tokens": 7248,
+      "count": 3,
+      "average_tokens": 2416,
+      "share": 0.1928
+    },
+    {
+      "intent": "投诉",
+      "tokens": 0,
+      "count": 1,
+      "average_tokens": 0,
+      "share": 0.0
+    },
+    {
+      "intent": "闲聊",
+      "tokens": 0,
+      "count": 3,
+      "average_tokens": 0,
+      "share": 0.0
+    }
+  ],
+  "top_intent": "物流",
+  "total_tokens": 37588
+}

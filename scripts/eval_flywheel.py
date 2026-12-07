@@ -13,7 +13,7 @@ from app.db import repository
 from scripts import eval_ch04 as prior
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "dev-notes/ch09-eval-trend.txt"
+OUT = ROOT / "data/ch09/reports/eval_trend.txt"
 METRICS = ("recall_at_10", "mrr", "faithfulness", "refusal_rate")
 
 

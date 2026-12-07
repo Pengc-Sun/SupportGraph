@@ -43,6 +43,11 @@ JOBS: dict[str, JobSpec] = {spec.name: spec for spec in [
     JobSpec("seed-conv", "seed-conv", description="灌合成对话 seed"),
     JobSpec("eval-rag", "eval-rag", heavy=True,
             description="RAG 评估(四策略对照):需 Milvus + 已建库 + 上游可用,分钟级"),
+    JobSpec("cost-report", "cost-report", description="按意图统计 Langfuse token 花销"),
+    JobSpec("eval-flywheel", "eval-flywheel", heavy=True,
+            description="评估指标落库并对比历史轮次"),
+    JobSpec("calibrate-confidence", "calibrate-confidence", heavy=True,
+            description="在 ch04 标注集上校准置信度阈值"),
 ]}
 
 _procs: dict[str, subprocess.Popen] = {}

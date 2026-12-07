@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>观测与成本 · 知行客服</title>
+<link rel="stylesheet" href="/static/acceptance.css">
+<style>
+.hero{display:flex;justify-content:space-between;gap:14px;align-items:center;flex-wrap:wrap}.hero h1{font-size:22px}.hero p{font-size:13px;color:var(--sub)}
+.report{margin-top:14px}.report h2{display:flex;gap:8px;align-items:center}.report .p-sub{margin:6px 0 12px}
+.kpis{display:flex;flex-wrap:wrap;gap:10px}.kpi{min-width:145px;border:1px solid var(--line);border-radius:9px;padding:10px 12px;background:#fafbfc}.kpi b{display:block;font-size:20px;font-variant-numeric:tabular-nums}.kpi span{font-size:12px;color:var(--sub)}
+.bar-track{width:150px;height:8px;border-radius:8px;background:#ffe3d5;overflow:hidden;display:inline-block;vertical-align:middle;margin-right:8px}.bar-track i{display:block;background:var(--brand);height:100%}
+.scroll{overflow-x:auto}.scroll table{min-width:700px}.empty-box{padding:25px;border:1px dashed var(--line);border-radius:9px;background:#fafbfc;color:var(--sub);font-size:13px}
+.trend-up{color:var(--ok);font-weight:700}.trend-down{color:var(--err);font-weight:700}.trend-flat{color:var(--sub)}
+.sync-warning{padding:10px 12px;background:var(--warn-soft);border:1px solid #ffe58f;border-radius:8px;color:#7a4b00;font-size:13px;margin-top:10px}
+.plot{width:100%;max-width:850px;border:1px solid var(--line);border-radius:8px;background:#fcfcfd;padding:10px}.plot svg{width:100%;height:auto}.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--sub)}.legend i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:4px}
+@media(max-width:700px){.hero h1{font-size:19px}.kpi{flex:1}}
+</style>
+</head>
+<body>
+<script src="/static/admin.js"></script>
+<script src="/static/acceptance.js"></script>
+<main>
+  <div class="hero"><div><h1>观测与成本</h1><p>意图成本、评估趋势和证据置信度，三张报表统一查看。</p></div><button type="button" class="btn" id="refresh">刷新读数</button></div>
+  <section class="panel report" id="cost-panel"><h2>意图成本账</h2><p class="p-sub">按近 7 天的 Langfuse trace 汇总请求数和 token。</p><div class="content">加载中…</div><div class="job-slot"></div></section>
+  <section class="panel report" id="trend-panel"><h2>评估趋势</h2><p class="p-sub">最近十轮新在上；下滑项标 ⚠，便于发现回归。</p><div class="content">加载中…</div><div class="job-slot"></div></section>
+  <section class="panel report" id="cal-panel"><h2>证据置信度校准</h2><p class="p-sub">对比可答与应拒问题的分布、扫描曲线和当前阈值。</p><div class="content">加载中…</div><div class="job-slot"></div></section>
+</main>
+<div id="toast-box" aria-live="polite"></div>
+<script>
+"use strict";
+mountAdminNav("observability");
+const A=window.Acceptance;
+function fmt(v,d=3){return v==null?"—":Number(v).toFixed(d);}
+function box(message){return `<div class="empty-box">${A.esc(message)}</div>`;}
+function kpi(label,value){return `<div class="kpi"><b>${A.esc(value)}</b><span>${A.esc(label)}</span></div>`;}
+function setPanel(id,html,job){const panel=document.getElementById(id);panel.querySelector(".content").innerHTML=html;const slot=panel.querySelector(".job-slot");slot.replaceChildren();A.mountJobs(slot,[job],{onFinish:load});}
+function costHtml(panel){if(!panel.present)return box(panel.message);const data=panel.data,rows=data.rows||[];return `<div class="kpis">${kpi("统计窗口",(data.days||7)+" 天")}${kpi("最烧钱意图",data.top_intent||"—")}${kpi("总 tokens",Number(data.total_tokens||0).toLocaleString())}</div><div class="scroll"><table class="tb"><thead><tr><th>意图</th><th>请求数</th><th>总 tokens</th><th>平均 tokens</th><th>占比</th></tr></thead><tbody>${rows.map((r,i)=>{const share=Math.max(0,Math.min(100,Number(r.share||0)*100));return `<tr><td>${A.esc(r.intent)}${i===0?' <span class="pill warn">最烧钱</span>':""}</td><td>${Number(r.count).toLocaleString()}</td><td>${Number(r.tokens).toLocaleString()}</td><td>${Number(r.average_tokens).toLocaleString()}</td><td><span class="bar-track"><i style="width:${share}%"></i></span>${share.toFixed(0)}%</td></tr>`;}).join("")}</tbody></table></div>`;}
+const metricNames={recall_at_10:"Recall@10",mrr:"MRR",faithfulness:"忠实度",refusal_rate:"拒答率"};
+function delta(current,older){if(older==null||current==null)return "";const d=Number(current)-Number(older);return d>0.005?'<span class="trend-up"> ↑</span>':d<-.005?'<span class="trend-down"> ⚠↓</span>':'<span class="trend-flat"> →</span>';}
+function trendHtml(panel){if(!panel.present)return box(panel.message);const runs=panel.runs||[],latest=runs[0]||{};return `<div class="kpis">${kpi("评估轮次",runs.length)}${kpi("最近忠实度",fmt(latest.metrics?.faithfulness))}${kpi("最近拒答率",fmt(latest.metrics?.refusal_rate))}</div><div class="scroll"><table class="tb"><thead><tr><th>轮次</th><th>时间</th><th>触发</th><th>样本数</th>${Object.values(metricNames).map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody>${runs.map((r,i)=>`<tr><td>#${r.id}</td><td>${A.esc(A.fmtTime(r.created_at))}</td><td>${A.esc(r.triggered_by)}</td><td>${r.dataset_size}</td>${Object.keys(metricNames).map(k=>`<td>${fmt(r.metrics?.[k])}${delta(r.metrics?.[k],runs[i+1]?.metrics?.[k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;}
+function distribution(label,row){return `<tr><td>${label}</td><td>${row.n}</td><td>${fmt(row.min)}</td><td>${fmt(row.p25)}</td><td>${fmt(row.p50)}</td><td>${fmt(row.p75)}</td><td>${fmt(row.max)}</td></tr>`;}
+function plotHtml(scan,recommended,active){if(!scan?.length)return "";const left=45,top=15,width=735,height=190;const x=t=>left+Number(t)*width,y=v=>top+(1-Number(v))*height;const line=(field,color)=>`<polyline fill="none" stroke="${color}" stroke-width="2.5" points="${scan.map(r=>`${x(r.threshold).toFixed(1)},${y(r[field]).toFixed(1)}`).join(" ")}"/>`;const marker=(value,color,dash)=>`<line x1="${x(value)}" y1="${top}" x2="${x(value)}" y2="${top+height}" stroke="${color}" stroke-width="2" ${dash?'stroke-dasharray="5 4"':""}/>`;return `<div class="plot"><svg viewBox="0 0 800 240" role="img" aria-label="阈值扫描：可答通过率、应拒放行率与阈值位置"><line x1="${left}" y1="${top+height}" x2="${left+width}" y2="${top+height}" stroke="#b9bdc4"/><line x1="${left}" y1="${top}" x2="${left}" y2="${top+height}" stroke="#b9bdc4"/>${line("answerable_pass_rate","#2da44e")}${line("absent_leak_rate","#d4380d")}${marker(recommended,"#ff7a45",false)}${marker(active,"#1664ff",true)}<text x="8" y="19" font-size="11" fill="#8a919f">100%</text><text x="17" y="${top+height+3}" font-size="11" fill="#8a919f">0%</text><text x="${left}" y="230" font-size="11" fill="#8a919f">0.0</text><text x="${left+width-20}" y="230" font-size="11" fill="#8a919f">阈值 1.0</text></svg><div class="legend"><span><i style="background:#2da44e"></i>可答通过率</span><span><i style="background:#d4380d"></i>应拒放行率</span><span><i style="background:#ff7a45"></i>推荐阈值</span><span><i style="background:#1664ff"></i>在用阈值（虚线）</span></div></div>`;}
+function calibrationHtml(panel){if(!panel.present)return box(panel.message)+`<div class="kpis">${kpi("在用阈值",fmt(panel.active_threshold,2))}</div>`;const d=panel.data;return `<div class="kpis">${kpi("推荐阈值",fmt(d.recommended_threshold,2))}${kpi("在用阈值",fmt(panel.active_threshold,2))}${kpi("Youden J",fmt(d.youden_j))}${kpi("样本数",d.sample_count||"—")}</div>${panel.in_sync?'<p class="pill ok">推荐值已回填</p>':'<div class="sync-warning">推荐阈值与在用值不一致，请回填 app/config.py 后重新部署。</div>'}<div class="scroll"><table class="tb"><thead><tr><th>桶</th><th>n</th><th>最小</th><th>P25</th><th>P50</th><th>P75</th><th>最大</th></tr></thead><tbody>${distribution("可答 ABC",d.answerable)}${distribution("应拒 D",d.absent)}</tbody></table></div>${plotHtml(d.scan,d.recommended_threshold,panel.active_threshold)}`;}
+async function load(){try{const d=await A.api("/api/observability/overview");setPanel("cost-panel",costHtml(d.cost),d.cost.job);setPanel("trend-panel",trendHtml(d.trend),d.trend.job);setPanel("cal-panel",calibrationHtml(d.calibration),d.calibration.job);}catch(e){A.toast(e.message,"err");}}
+document.getElementById("refresh").addEventListener("click",load);load();
+</script>
+</body>
+</html>

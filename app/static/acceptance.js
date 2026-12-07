@@ -62,6 +62,9 @@
     "kb-reset": "重跑 清库重建",
     "seed-conv": "灌历史会话种子",
     "eval-rag": "重跑 RAG 评估",
+    "cost-report": "重跑 意图成本账",
+    "eval-flywheel": "重跑 评估趋势",
+    "calibrate-confidence": "重跑 置信度校准",
   };
   const logCache = {};   // name -> 最近一次日志尾
   const state = {};      // name -> {running, exit_code, started}
@@ -129,7 +132,7 @@
     const wrap = document.createElement("div");
     wrap.className = "jobs";
     wrap.innerHTML = names.map(name => {
-      const heavy = name === "kb-mine" || name === "kb-reset" || name === "eval-rag";
+      const heavy = isHeavy(name);
       return '<div class="job">'
         + '<div class="job-head">'
         + '<button class="btn' + (heavy ? " danger" : "") + '" data-job-start="' + name + '">'
@@ -144,7 +147,7 @@
     container.appendChild(wrap);
     names.forEach(name => {
       wrap.querySelector('[data-job-start="' + name + '"]')
-        .addEventListener("click", () => start(name, heavy(name), opts.onFinish));
+        .addEventListener("click", () => start(name, isHeavy(name), opts.onFinish));
       wrap.querySelector('[data-job-stop="' + name + '"]')
         .addEventListener("click", () => stop(name));
       if (logCache[name] != null) paintJob(name);
@@ -160,7 +163,8 @@
     }).catch(() => {});
     return wrap;
   }
-  function heavy(name) { return name === "kb-mine" || name === "kb-reset" || name === "eval-rag"; }
+  function isHeavy(name) { return ["kb-mine", "kb-reset", "eval-rag",
+    "eval-flywheel", "calibrate-confidence"].includes(name); }
 
   window.Acceptance = { esc, api, post, toast, pill, fmtTime, mountJobs, logCache };
 })();

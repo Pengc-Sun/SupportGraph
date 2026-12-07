@@ -40,6 +40,28 @@ def _kb_card(cards):
     return next(c for c in cards if c["key"] == "kb")
 
 
+async def test_observability_card_reads_shared_report_data(client, monkeypatch):
+    async def reports():
+        return {"cost": {"present": True, "status": "ready", "data": {
+                    "top_intent": "物流", "rows": [{"share": 0.61}]}},
+                "trend": {"present": True, "status": "ready", "runs": [
+                    {"metrics": {"faithfulness": 0.9}}]},
+                "calibration": {"present": True, "status": "ready",
+                    "active_threshold": 0.5, "in_sync": False,
+                    "data": {"recommended_threshold": 0.43}}}
+    monkeypatch.setattr(admin.observability, "build_overview", reports)
+    monkeypatch.setattr(admin, "MODULES", [next(
+        module for module in admin.MODULES if module.key == "observability")])
+    async with client as c:
+        response = await c.get("/api/admin/overview")
+    card = response.json()["cards"][0]
+    assert card["status"] == "要干活"
+    assert card["metrics"]["top_intent"] == "物流"
+    assert card["metrics"]["top_share"] == 0.61
+    assert card["metrics"]["faithfulness"] == 0.9
+    assert card["metrics"]["in_sync"] is False
+
+
 async def test_admin_overview_kb_card_ok(client, db_session_factory, db_clean, milvus):
     id1 = await repository.insert_knowledge_chunk("c", "q1", "a1")
     await repository.insert_knowledge_chunk("c", "q2", "a2")

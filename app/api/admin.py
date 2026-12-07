@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from fastapi import APIRouter
 
-from app.api import rageval
+from app.api import observability, rageval
 from app.config import settings
 from app.db import repository
 from app.kb import milvus_client
@@ -105,9 +105,41 @@ async def _read_rageval() -> dict:
     return {"status": "正常", "metrics": metrics, "summary": summary}
 
 
+async def _read_observability() -> dict:
+    data = await observability.build_overview()
+    cost, trend, calibration = data["cost"], data["trend"], data["calibration"]
+    cost_data = cost.get("data") or {}
+    top = (cost_data.get("rows") or [{}])[0]
+    runs = trend.get("runs") or []
+    active = calibration["active_threshold"]
+    metrics = {
+        "top_intent": cost_data.get("top_intent"),
+        "top_share": top.get("share"),
+        "eval_runs": len(runs) if trend["present"] else None,
+        "faithfulness": runs[0]["metrics"].get("faithfulness") if runs else None,
+        "active_threshold": active,
+        "recommended_threshold": (calibration.get("data") or {}).get("recommended_threshold"),
+        "in_sync": calibration.get("in_sync"),
+    }
+    if trend["status"] == "error":
+        status = "读数失败"
+    elif calibration["present"] and not calibration["in_sync"]:
+        status = "要干活"
+    elif not any(panel["present"] for panel in data.values()):
+        status = "未跑过"
+    else:
+        status = "正常"
+    summary = (f"成本账{'已有数据' if cost['present'] else '待运行'}，"
+               f"评估{'已有轮次' if trend['present'] else '待运行'}，"
+               f"校准{'与在用阈值一致' if calibration.get('in_sync') else '待校准或回填'}")
+    return {"status": status, "metrics": metrics, "summary": summary}
+
+
 MODULES: list[ModuleSpec] = [
     ModuleSpec(key="kb", title="知识库", path="/kb", read=_read_kb),
     ModuleSpec(key="rageval", title="RAG 评估", path="/rag-eval", read=_read_rageval),
+    ModuleSpec(key="observability", title="观测与成本", path="/observability",
+               read=_read_observability),
 ]
 
 

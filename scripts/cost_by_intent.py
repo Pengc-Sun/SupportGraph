@@ -7,7 +7,7 @@ from pathlib import Path
 
 from app.core.observability import get_langfuse
 
-OUT = Path(__file__).resolve().parent.parent / "dev-notes/ch09-cost-report.txt"
+OUT = Path(__file__).resolve().parent.parent / "data/ch09/reports"
 INTENTS = ("物流", "订单", "商品咨询", "退款退货", "售后", "投诉", "人工", "闲聊", "其他")
 
 
@@ -67,17 +67,26 @@ def query_per_intent(client, start: str, end: str) -> list[dict]:
     return rows
 
 
+def report_data(rows: list[dict], days: int) -> dict:
+    ordered = sorted(rows, key=lambda row: row["tokens"], reverse=True)
+    total = sum(row["tokens"] for row in ordered) or 1
+    enriched = [{**row, "average_tokens": row["tokens"] // max(row["count"], 1),
+                 "share": round(row["tokens"] / total, 4)} for row in ordered]
+    return {"days": days, "rows": enriched,
+            "top_intent": enriched[0]["intent"] if enriched else None,
+            "total_tokens": sum(row["tokens"] for row in ordered)}
+
+
 def format_report(rows: list[dict], days: int) -> str:
-    rows = sorted(rows, key=lambda row: row["tokens"], reverse=True)
-    total = sum(row["tokens"] for row in rows) or 1
+    data = report_data(rows, days)
     lines = [f"=== 按意图 token 花销（近 {days} 天，Langfuse）===",
              f"{'意图':8s} {'请求数':>8s} {'总tokens':>12s} {'平均tokens':>12s} {'占比':>7s}"]
-    for index, row in enumerate(rows):
+    for index, row in enumerate(data["rows"]):
         lines.append(f"{row['intent']:8s} {row['count']:>8d} {row['tokens']:>12,d} "
-                     f"{row['tokens'] // max(row['count'], 1):>12,d} "
-                     f"{row['tokens'] / total:>6.0%}"
+                     f"{row['average_tokens']:>12,d} "
+                     f"{row['share']:>6.0%}"
                      + ("  ← 最烧钱" if index == 0 else ""))
-    if not rows:
+    if not data["rows"]:
         lines.append("窗口内没有带 intent 标签的 trace")
     return "\n".join(lines) + "\n"
 
@@ -97,8 +106,11 @@ def main() -> int:
     if rows is None:
         rows = query_per_intent(client, start, end)
     report = format_report(rows, args.days)
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(report, encoding="utf-8")
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "cost_by_intent.txt").write_text(report, encoding="utf-8")
+    (OUT / "cost_by_intent.json").write_text(
+        json.dumps(report_data(rows, args.days), ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8")
     print(report, end="")
     return 0
 

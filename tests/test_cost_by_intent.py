@@ -26,3 +26,9 @@ def test_report_marks_largest_group():
     ], 7)
     assert "物流" in report and "50" in report
     assert "最烧钱" in report
+    data = cost_by_intent.report_data([
+        {"intent": "物流", "tokens": 100, "count": 2},
+        {"intent": "闲聊", "tokens": 20, "count": 1},
+    ], 7)
+    assert data["rows"][0]["average_tokens"] == 50
+    assert data["rows"][0]["share"] == 0.8333
