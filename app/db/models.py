@@ -200,3 +200,16 @@ class FaithCase(Base):
         DateTime, server_default=func.now(), onupdate=func.now()
     )
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class TopicClassification(Base):
+    """One sidecar topic classification per low-confidence question."""
+
+    __tablename__ = "topic_classifications"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    question_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("low_confidence_questions.id"), unique=True
+    )
+    labels: Mapped[list] = mapped_column(JSON)
+    classified_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

@@ -18,6 +18,7 @@ from app.db.models import (
     QaExtractionStaging,
     Ticket,
     ToolAuditLog,
+    TopicClassification,
 )
 from app.config import settings
 
@@ -583,3 +584,94 @@ async def list_eval_runs(limit: int = 10) -> list[EvalRun]:
         rows = await session.scalars(select(EvalRun).order_by(EvalRun.created_at.desc(),
                                                                EvalRun.id.desc()).limit(limit))
         return list(rows)
+
+
+# ---------- ch10 topic classification ----------
+
+def _pool_text_stmt():
+    return (
+        select(
+            LowConfidenceQuestion.id,
+            LowConfidenceQuestion.raw_question,
+            ReviewQueue.normalized_question,
+        )
+        .outerjoin(ReviewQueue, LowConfidenceQuestion.matched_review_id == ReviewQueue.id)
+        .order_by(LowConfidenceQuestion.id)
+    )
+
+
+async def list_pool_texts() -> list[dict]:
+    """Return all pool questions, preferring their merged wording."""
+    async with db.async_session() as session:
+        rows = (await session.execute(_pool_text_stmt())).all()
+    return [{"question_id": qid, "text": normalized or raw} for qid, raw, normalized in rows]
+
+
+async def list_unclassified_questions(limit: int = 500) -> list[dict]:
+    """Only merged pool questions enter the sidecar classifier."""
+    statement = (
+        _pool_text_stmt()
+        .outerjoin(
+            TopicClassification,
+            TopicClassification.question_id == LowConfidenceQuestion.id,
+        )
+        .where(TopicClassification.id.is_(None))
+        .where(LowConfidenceQuestion.matched_review_id.is_not(None))
+        .limit(limit)
+    )
+    async with db.async_session() as session:
+        rows = (await session.execute(statement)).all()
+    return [{"question_id": qid, "text": normalized or raw} for qid, raw, normalized in rows]
+
+
+async def insert_topic_classifications(rows: list[dict]) -> int:
+    """Persist [{question_id, labels}] classification rows."""
+    async with db.async_session() as session:
+        session.add_all(
+            TopicClassification(question_id=row["question_id"], labels=row["labels"])
+            for row in rows
+        )
+        await session.commit()
+    return len(rows)
+
+
+async def topic_distribution(samples_per_class: int = 3) -> dict:
+    """Report all 17 labels and a few representative merged questions."""
+    from app.core.taxonomy import TOPIC_NAMES
+
+    statement = (
+        select(
+            TopicClassification.labels,
+            LowConfidenceQuestion.raw_question,
+            ReviewQueue.normalized_question,
+            TopicClassification.classified_at,
+        )
+        .join(
+            LowConfidenceQuestion,
+            TopicClassification.question_id == LowConfidenceQuestion.id,
+        )
+        .outerjoin(ReviewQueue, LowConfidenceQuestion.matched_review_id == ReviewQueue.id)
+        .order_by(TopicClassification.id)
+    )
+    async with db.async_session() as session:
+        rows = (await session.execute(statement)).all()
+    counts = {name: 0 for name in TOPIC_NAMES}
+    samples: dict[str, list[str]] = {name: [] for name in TOPIC_NAMES}
+    latest = None
+    for labels, raw, normalized, classified_at in rows:
+        wording = normalized or raw
+        if latest is None or classified_at > latest:
+            latest = classified_at
+        for label in labels or []:
+            if label in counts:
+                counts[label] += 1
+                if len(samples[label]) < samples_per_class:
+                    samples[label].append(wording)
+    return {
+        "total": len(rows),
+        "latest": latest.isoformat() if latest else None,
+        "classes": [
+            {"label": name, "count": counts[name], "samples": samples[name]}
+            for name in TOPIC_NAMES
+        ],
+    }
