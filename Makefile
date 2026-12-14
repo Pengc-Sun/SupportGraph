@@ -130,3 +130,6 @@ eval-ch08:
 # ch10: topic classifier corpus and model quality gate.
 ch10-golden:
 	PYTHONPATH=. uv run python scripts/ch10/validate_golden.py
+
+ch10-corpus:
+	PYTHONPATH=. uv run python scripts/ch10/build_corpus.py
