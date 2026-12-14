@@ -1,6 +1,6 @@
 # 知行客服 — 电商智能客服系统
 
-一个按十天课程逐章演进的电商客服项目:从纯对话、工具链和知识库检索,演进到 LangGraph 混合架构、九类意图分流、三层会话上下文与统一工具系统。FastAPI + LangChain + LangGraph,模型上游直连(聊天走 DeepSeek 官方,嵌入/重排走硅基流动),前端零依赖原生 HTML/CSS/JS。
+一个按Superpower模式开发的电商客服项目:从纯对话、工具链和知识库检索,演进到 LangGraph 混合架构、九类意图分流、三层会话上下文与统一工具系统。FastAPI + LangChain + LangGraph,模型上游直连(聊天走 DeepSeek 官方,嵌入/重排走硅基流动),前端零依赖原生 HTML/CSS/JS。
 
 > 仓库名 `SupportGraph`,产品名 **知行客服**。聊天助手昵称「知行」。
 
