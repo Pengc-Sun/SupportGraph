@@ -9,3 +9,5 @@ data/*.db*
 data/*.sqlite*
 log/
 data/ch04/reports/
+data/ch10/*
+!data/ch10/reports/
